@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pembukuan</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./header.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+    <main class="container py-4">
+        <div id="app-header"></div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-6">
+                        <label for="book-year" class="form-label">Pilih Tahun</label>
+                        <select id="book-year" class="form-select"></select>
+                    </div>
+                    <div class="col-md-6">
+                        <button class="btn btn-primary w-100" id="btn-load-book">Tampilkan Pembukuan</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <div class="card shadow-sm"><div class="card-body"><small class="text-secondary">Total Transaksi</small><div class="h4 mb-0" id="sum-tx">0</div></div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card shadow-sm"><div class="card-body"><small class="text-secondary">Total Omzet</small><div class="h4 mb-0" id="sum-omzet">Rp0</div></div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card shadow-sm"><div class="card-body"><small class="text-secondary">Total Modal</small><div class="h4 mb-0" id="sum-modal">Rp0</div></div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card shadow-sm"><div class="card-body"><small class="text-secondary">Total Laba</small><div class="h4 mb-0" id="sum-laba">Rp0</div></div></div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Rincian transaksi (penjualan POS &amp; top up saldo disetujui)</h2>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th>Tanggal</th>
+                                <th>Jenis</th>
+                                <th>UID</th>
+                                <th>Siswa</th>
+                                <th class="text-end">Omzet</th>
+                                <th class="text-end">Modal</th>
+                                <th class="text-end">Laba</th>
+                            </tr>
+                        </thead>
+                        <tbody id="book-table"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="./auth.js"></script>
+    <script src="./header.js"></script>
+    <script>
+        requireModuleAccess("pembukuan");
+        renderAppHeader("app-header", {
+            title: "Pembukuan",
+            subtitle: "Ringkasan omzet, modal, dan laba usaha",
+            backHref: "./index.html"
+        });
+
+        function formatRupiah(value) {
+            return `Rp${(value || 0).toLocaleString("id-ID")}`;
+        }
+
+        async function fetchPembukuanYears() {
+            const response = await fetch("/api/pembukuan/years");
+            const result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(result.message || "Gagal memuat daftar tahun.");
+            }
+            return result.data.years || [];
+        }
+
+        async function fetchPembukuanSummary(year) {
+            const response = await fetch(`/api/pembukuan/summary?year=${encodeURIComponent(year)}`);
+            const result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(result.message || "Gagal memuat ringkasan pembukuan.");
+            }
+            return result.data;
+        }
+
+        async function buildYearOptions() {
+            let years;
+            try {
+                years = await fetchPembukuanYears();
+            } catch (e) {
+                years = [new Date().getFullYear()];
+            }
+            if (!years.length) {
+                years = [new Date().getFullYear()];
+            }
+            const select = document.getElementById("book-year");
+            select.innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join("");
+            select.value = String(Math.max(...years));
+        }
+
+        async function renderPembukuan() {
+            const year = document.getElementById("book-year").value;
+            let summary;
+            try {
+                summary = await fetchPembukuanSummary(year);
+            } catch (e) {
+                alert(e.message || "Gagal memuat pembukuan.");
+                return;
+            }
+
+            document.getElementById("sum-tx").textContent = summary.totalTransaksi;
+            document.getElementById("sum-omzet").textContent = formatRupiah(summary.totalOmzet);
+            document.getElementById("sum-modal").textContent = formatRupiah(summary.totalModal);
+            document.getElementById("sum-laba").textContent = formatRupiah(summary.totalLaba);
+
+            const body = document.getElementById("book-table");
+            if (!summary.rincian.length) {
+                body.innerHTML = `<tr><td colspan="7" class="text-center text-secondary">Belum ada data pembukuan pada tahun ${summary.year}</td></tr>`;
+                return;
+            }
+
+            body.innerHTML = summary.rincian.map((row) => {
+                const jenisLabel = row.jenis === "topup" ? "Top up saldo" : "Penjualan (POS)";
+                const extra = row.keterangan ? `<div class="small text-muted">${row.keterangan}</div>` : "";
+                return `<tr>
+                    <td>${new Date(row.tanggal).toLocaleString("id-ID")}</td>
+                    <td><span class="badge ${row.jenis === "topup" ? "text-bg-info" : "text-bg-success"}">${jenisLabel}</span></td>
+                    <td>${row.uid}</td>
+                    <td>${(row.namaSiswa || "-")}${extra}</td>
+                    <td class="text-end">${formatRupiah(row.omzet)}</td>
+                    <td class="text-end">${formatRupiah(row.modal)}</td>
+                    <td class="text-end">${formatRupiah(row.laba)}</td>
+                </tr>`;
+            }).join("");
+        }
+
+        document.getElementById("btn-load-book").addEventListener("click", () => {
+            renderPembukuan();
+        });
+
+        (async () => {
+            await buildYearOptions();
+            await renderPembukuan();
+        })();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

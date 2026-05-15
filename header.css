@@ -1,0 +1,13 @@
+.app-shell-header {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    backdrop-filter: blur(8px);
+}
+
+.app-shell-title {
+    letter-spacing: 0.2px;
+}
+
+.app-shell-subtitle {
+    color: #64748b;
+}

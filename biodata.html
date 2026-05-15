@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edit Biodata Siswa</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./header.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+    <main class="container py-4">
+        <div id="app-header"></div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <p class="mb-1 fw-semibold">Data Kartu Siswa</p>
+                <p class="text-secondary mb-0">Halaman ini otomatis menampilkan data siswa yang ditautkan ke akun wali murid.</p>
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="bio-no-induk" class="form-label">Nomor Induk Siswa</label>
+                        <input type="text" id="bio-no-induk" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="bio-nama" class="form-label">Nama Siswa</label>
+                        <input type="text" id="bio-nama" class="form-control">
+                    </div>
+                </div>
+                <div class="row g-3 mt-1">
+                    <div class="col-md-4">
+                        <label for="bio-kelas" class="form-label">Kelas</label>
+                        <input type="text" id="bio-kelas" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label for="bio-jenis-kelamin" class="form-label">Jenis Kelamin</label>
+                        <select id="bio-jenis-kelamin" class="form-select">
+                            <option value="">Pilih</option>
+                            <option value="L">Laki-laki</option>
+                            <option value="P">Perempuan</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="bio-tanggal-lahir" class="form-label">Tanggal Lahir</label>
+                        <input type="date" id="bio-tanggal-lahir" class="form-control">
+                    </div>
+                </div>
+                <div class="mb-3 mt-3">
+                    <label for="bio-alamat-rumah" class="form-label">Alamat Rumah</label>
+                    <textarea id="bio-alamat-rumah" class="form-control" rows="2"></textarea>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="bio-nama-wali" class="form-label">Nama Wali</label>
+                        <input type="text" id="bio-nama-wali" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="bio-nohp-wali" class="form-label">No. HP Wali</label>
+                        <input type="text" id="bio-nohp-wali" class="form-control">
+                    </div>
+                </div>
+                <div class="mb-3 mt-3">
+                    <label for="bio-alergi" class="form-label">Alergi Makanan</label>
+                    <input type="text" id="bio-alergi" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label for="bio-catatan" class="form-label">Catatan Khusus</label>
+                    <textarea id="bio-catatan" class="form-control" rows="2"></textarea>
+                </div>
+                <button class="btn btn-success" id="btn-simpan">Simpan Perubahan</button>
+            </div>
+        </div>
+    </main>
+
+    <script src="./auth.js"></script>
+    <script src="./app.js"></script>
+    <script src="./header.js"></script>
+    <script>
+        const session = requireModuleAccess("biodata");
+        renderAppHeader("app-header", {
+            title: "Edit Biodata Siswa",
+            subtitle: "Perbarui biodata siswa tertaut pada akun wali",
+            backHref: "./index.html"
+        });
+        const activeUid = session?.studentUid || "";
+
+        function setFormData(student) {
+            document.getElementById("bio-no-induk").value = student.noInduk || "";
+            document.getElementById("bio-nama").value = student.nama || "";
+            document.getElementById("bio-kelas").value = student.kelas || "";
+            document.getElementById("bio-jenis-kelamin").value = student.jenisKelamin || "";
+            document.getElementById("bio-tanggal-lahir").value = student.tanggalLahir || "";
+            document.getElementById("bio-alamat-rumah").value = student.alamatRumah || "";
+            document.getElementById("bio-nama-wali").value = student.namaWali || "";
+            document.getElementById("bio-nohp-wali").value = student.noHpWali || "";
+            document.getElementById("bio-alergi").value = student.alergiMakanan || "";
+            document.getElementById("bio-catatan").value = student.catatanKhusus || "";
+        }
+
+        if (!activeUid) {
+            alert("Akun wali murid belum ditautkan ke kartu siswa. Hubungi admin.");
+            window.location.href = "./index.html";
+        } else {
+            const student = getStudentByUid(activeUid);
+            if (!student) {
+                alert("Data siswa untuk akun wali murid belum tersedia. Hubungi admin.");
+                window.location.href = "./index.html";
+            } else {
+                setFormData(student);
+            }
+        }
+
+        document.getElementById("btn-simpan").addEventListener("click", () => {
+            const biodata = {
+                noInduk: document.getElementById("bio-no-induk").value.trim(),
+                nama: document.getElementById("bio-nama").value.trim(),
+                kelas: document.getElementById("bio-kelas").value.trim(),
+                jenisKelamin: document.getElementById("bio-jenis-kelamin").value,
+                tanggalLahir: document.getElementById("bio-tanggal-lahir").value,
+                alamatRumah: document.getElementById("bio-alamat-rumah").value.trim(),
+                namaWali: document.getElementById("bio-nama-wali").value.trim(),
+                noHpWali: document.getElementById("bio-nohp-wali").value.trim(),
+                alergiMakanan: document.getElementById("bio-alergi").value.trim(),
+                catatanKhusus: document.getElementById("bio-catatan").value.trim()
+            };
+
+            if (!biodata.nama) {
+                alert("Nama siswa tidak boleh kosong.");
+                return;
+            }
+
+            const result = updateBiodataSiswa(activeUid, biodata);
+            if (!result.ok) {
+                alert(result.message);
+                return;
+            }
+
+            alert("Biodata siswa berhasil diperbarui.");
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

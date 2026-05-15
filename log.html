@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Log</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./header.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+    <main class="container py-4">
+        <div id="app-header"></div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <div class="bg-dark text-success rounded p-3 font-monospace" style="min-height: 300px;">
+                    <div id="system-log"></div>
+                </div>
+                <button class="btn btn-sm btn-outline-danger mt-3" id="clear-log">Hapus Log</button>
+            </div>
+        </div>
+    </main>
+
+    <script src="./auth.js"></script>
+    <script src="./app.js"></script>
+    <script src="./header.js"></script>
+    <script>
+        requireModuleAccess("log");
+        renderAppHeader("app-header", {
+            title: "System Log",
+            subtitle: "Riwayat aktivitas sistem secara real-time",
+            backHref: "./index.html"
+        });
+        function renderLogs() {
+            const logEl = document.getElementById("system-log");
+            const logs = getLogs();
+            logEl.innerHTML = logs.map((row) => `<div>${row}</div>`).join("");
+        }
+
+        document.getElementById("clear-log").addEventListener("click", () => {
+            localStorage.removeItem("systemLog");
+            renderLogs();
+        });
+
+        renderLogs();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

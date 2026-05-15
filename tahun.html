@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tahun Transaksi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./header.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+    <main class="container py-4">
+        <div id="app-header"></div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-6">
+                        <label for="select-year" class="form-label">Pilih Tahun</label>
+                        <select id="select-year" class="form-select"></select>
+                    </div>
+                    <div class="col-md-6">
+                        <button class="btn btn-primary w-100" id="btn-proses">Akumulasi Transaksi Tahun Ini</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <h2 class="h6 text-secondary">Total Nominal</h2>
+                        <p class="display-6 fw-bold mb-0" id="total-nominal">Rp0</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <h2 class="h6 text-secondary">Jumlah Transaksi</h2>
+                        <p class="display-6 fw-bold mb-0" id="total-transaksi">0</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mt-4">
+            <div class="card-body">
+                <h2 class="h5 mb-3">Rincian Transaksi</h2>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>Tanggal</th>
+                                <th>UID</th>
+                                <th>Siswa</th>
+                                <th>Jumlah Item</th>
+                                <th class="text-end">Nominal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="year-transactions"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="./auth.js"></script>
+    <script src="./app.js"></script>
+    <script src="./header.js"></script>
+    <script>
+        requireModuleAccess("tahun");
+        renderAppHeader("app-header", {
+            title: "Tahun Transaksi",
+            subtitle: "Akumulasi transaksi berdasarkan periode tahunan",
+            backHref: "./index.html"
+        });
+        function formatRupiah(value) {
+            return `Rp${value.toLocaleString("id-ID")}`;
+        }
+
+        function formatDate(isoDate) {
+            return new Date(isoDate).toLocaleString("id-ID");
+        }
+
+        function buildYearOptions() {
+            const tx = getTransactions();
+            const currentYear = new Date().getFullYear();
+            const years = new Set([currentYear]);
+
+            tx.forEach((item) => {
+                years.add(new Date(item.tanggal).getFullYear());
+            });
+
+            const sortedYears = [...years].sort((a, b) => b - a);
+            const select = document.getElementById("select-year");
+            select.innerHTML = sortedYears.map((year) => `<option value="${year}">${year}</option>`).join("");
+            select.value = String(currentYear);
+        }
+
+        function renderSummary() {
+            const selectedYear = document.getElementById("select-year").value;
+            const summary = getTransactionSummaryByYear(selectedYear);
+
+            document.getElementById("total-nominal").textContent = formatRupiah(summary.totalNominal);
+            document.getElementById("total-transaksi").textContent = summary.totalTransaksi;
+
+            const tableBody = document.getElementById("year-transactions");
+            if (summary.transaksi.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="5" class="text-center text-secondary">Belum ada transaksi pada tahun ${summary.year}</td></tr>`;
+                return;
+            }
+
+            tableBody.innerHTML = summary.transaksi
+                .map((tx) => {
+                    return `<tr>
+                        <td>${formatDate(tx.tanggal)}</td>
+                        <td>${tx.uid}</td>
+                        <td>${tx.namaSiswa}</td>
+                        <td>${tx.itemCount}</td>
+                        <td class="text-end">${formatRupiah(tx.nominal)}</td>
+                    </tr>`;
+                })
+                .join("");
+        }
+
+        document.getElementById("btn-proses").addEventListener("click", renderSummary);
+        buildYearOptions();
+        renderSummary();
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
