@@ -60,7 +60,7 @@
                 </div>
             </div>
 
-            <div class="row g-3 mt-2">
+            <div class="row g-3 mt-2" id="stats-admin-row">
                 <div class="col-6 col-md-3">
                     <div class="bg-white rounded-3 border p-3 h-100">
                         <small class="text-secondary">Total Siswa</small>
@@ -86,10 +86,30 @@
                     </div>
                 </div>
             </div>
+            <div class="row g-3 mt-2 d-none" id="stats-wali-row">
+                <div class="col-6 col-md-4">
+                    <div class="bg-white rounded-3 border p-3 h-100">
+                        <small class="text-secondary">Saldo siswa tertaut</small>
+                        <div class="h5 mb-0" id="wali-stat-saldo">—</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4">
+                    <div class="bg-white rounded-3 border p-3 h-100">
+                        <small class="text-secondary">Belanja tahun ini</small>
+                        <div class="h5 mb-0" id="wali-stat-belanja">—</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4">
+                    <div class="bg-white rounded-3 border p-3 h-100">
+                        <small class="text-secondary">Top up siswa tertaut</small>
+                        <div class="h4 mb-0" id="wali-stat-topup">0</div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="d-flex align-items-center justify-content-between mb-3">
-            <h2 class="h5 mb-0">Menu Aplikasi</h2>
+            <h2 class="h5 mb-0" id="menu-heading">Menu Aplikasi</h2>
             <small class="text-secondary">Klik kartu untuk membuka halaman</small>
         </div>
 
@@ -120,8 +140,8 @@
                 <div class="card shadow-sm h-100">
                     <div class="card-body d-flex flex-column">
                         <div class="module-icon mb-2">💳</div>
-                        <h2 class="h5 card-title">Top Up</h2>
-                        <p class="card-text text-secondary">Catat permohonan isi saldo (menunggu verifikasi admin).</p>
+                        <h2 class="h5 card-title" data-wali-title="Top Up Saldo Siswa">Top Up</h2>
+                        <p class="card-text text-secondary" data-wali-text="Ajukan isi saldo untuk siswa yang tertaut pada akun wali Anda.">Catat permohonan isi saldo (menunggu verifikasi admin).</p>
                         <a class="btn btn-primary mt-auto" href="./topup.html">Buka Halaman</a>
                     </div>
                 </div>
@@ -149,6 +169,17 @@
                 </div>
             </div>
 
+            <div class="col-md-6 col-lg-4 module-card" data-module="kategoriProduk">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body d-flex flex-column">
+                        <div class="module-icon mb-2">🏷️</div>
+                        <h2 class="h5 card-title">Master Kategori</h2>
+                        <p class="card-text text-secondary">Tentukan 3 huruf/angka awalan faktur per kategori; sisanya otomatis.</p>
+                        <a class="btn btn-primary mt-auto" href="./kategori.html">Kelola Kategori</a>
+                    </div>
+                </div>
+            </div>
+
             <div class="col-md-6 col-lg-4 module-card" data-module="produk">
                 <div class="card shadow-sm h-100">
                     <div class="card-body d-flex flex-column">
@@ -165,8 +196,19 @@
                     <div class="card-body d-flex flex-column">
                         <div class="module-icon mb-2">📊</div>
                         <h2 class="h5 card-title">Pembukuan</h2>
-                        <p class="card-text text-secondary">Akumulasi omzet, modal, dan keuntungan penjualan.</p>
+                        <p class="card-text text-secondary">Omzet, modal, laba, dan rincian per tahun (POS &amp; top up untuk admin).</p>
                         <a class="btn btn-primary mt-auto" href="./pembukuan.html">Buka Pembukuan</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-4 module-card" data-module="keuangan">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body d-flex flex-column">
+                        <div class="module-icon mb-2">💰</div>
+                        <h2 class="h5 card-title">Keuangan</h2>
+                        <p class="card-text text-secondary">Dana masuk, bukti, verifikasi — taut ke stok produk &amp; ringkasan pembukuan.</p>
+                        <a class="btn btn-success mt-auto" href="./keuangan.html">Buka Keuangan</a>
                     </div>
                 </div>
             </div>
@@ -182,24 +224,24 @@
                 </div>
             </div>
 
-            <div class="col-md-6 col-lg-4 module-card" data-module="tahun">
-                <div class="card shadow-sm h-100">
-                    <div class="card-body d-flex flex-column">
-                        <div class="module-icon mb-2">🗓️</div>
-                        <h2 class="h5 card-title">Tahun</h2>
-                        <p class="card-text text-secondary">Akumulasi transaksi berdasarkan tahun yang dipilih.</p>
-                        <a class="btn btn-warning mt-auto" href="./tahun.html">Buka Halaman Tahun</a>
-                    </div>
-                </div>
-            </div>
-
             <div class="col-md-6 col-lg-4 module-card" data-module="biodata">
                 <div class="card shadow-sm h-100">
                     <div class="card-body d-flex flex-column">
                         <div class="module-icon mb-2">📝</div>
-                        <h2 class="h5 card-title">Edit Biodata Siswa</h2>
-                        <p class="card-text text-secondary">Perbarui biodata siswa sesuai kebutuhan wali murid.</p>
+                        <h2 class="h5 card-title" data-wali-title="Edit Biodata Murid Tertaut">Edit Biodata Siswa</h2>
+                        <p class="card-text text-secondary" data-wali-text="Perbarui biodata siswa yang tertaut pada akun wali Anda.">Perbarui biodata siswa sesuai kebutuhan wali murid.</p>
                         <a class="btn btn-info mt-auto" href="./biodata.html">Edit Biodata</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6 col-lg-4 module-card" data-module="riwayatBelanja">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body d-flex flex-column">
+                        <div class="module-icon mb-2">🛒</div>
+                        <h2 class="h5 card-title">Riwayat Belanja</h2>
+                        <p class="card-text text-secondary">Lihat daftar transaksi belanja kantin siswa yang tertaut.</p>
+                        <a class="btn btn-primary mt-auto" href="./riwayat-belanja.html">Buka Riwayat</a>
                     </div>
                 </div>
             </div>
@@ -207,7 +249,6 @@
     </main>
 
     <script src="./auth.js"></script>
-    <script src="./app.js"></script>
     <script>
         const session = requireModuleAccess("dashboard");
         if (session) {
@@ -217,31 +258,110 @@
 
             document.querySelectorAll(".module-card").forEach((card) => {
                 const moduleName = card.dataset.module;
-                if (!canAccess(session.role, moduleName)) {
+                if (!canAccessDashboardModule(session.role, moduleName)) {
                     card.classList.add("d-none");
                 }
             });
 
             if (session.role === "wali") {
-                document.getElementById("stat-card-topup").classList.add("d-none");
-                document.getElementById("stat-card-pos").classList.add("d-none");
+                document.getElementById("stats-admin-row").classList.add("d-none");
+                document.getElementById("stats-wali-row").classList.remove("d-none");
+                document.getElementById("menu-heading").textContent = "Menu Wali Murid";
+                document.querySelectorAll("[data-wali-title]").forEach((el) => {
+                    el.textContent = el.dataset.waliTitle;
+                });
+                document.querySelectorAll("[data-wali-text]").forEach((el) => {
+                    el.textContent = el.dataset.waliText;
+                });
             }
         }
 
-        document.getElementById("stat-siswa").textContent = getAllStudents().length;
-        ensureProductsSeeded();
-        document.getElementById("stat-produk").textContent = getProducts().filter((item) => item.aktif !== false).length;
+        document.getElementById("stat-siswa").textContent = "—";
+        document.getElementById("stat-produk").textContent = "—";
+        document.getElementById("stat-pos").textContent = "—";
+
+        function formatRupiah(value) {
+            return `Rp${(value || 0).toLocaleString("id-ID")}`;
+        }
+
         (async () => {
+            if (typeof ensureApiToken === "function") {
+                await ensureApiToken();
+            }
+            const opts = typeof kantinFetchOpts === "function" ? kantinFetchOpts() : { credentials: "same-origin" };
+            const currentSession = getSession();
+            const year = new Date().getFullYear();
+
+            if (currentSession?.role === "wali") {
+                const uid = (currentSession.studentUid || "").trim();
+                if (!uid) {
+                    document.getElementById("wali-stat-saldo").textContent = "Belum tertaut";
+                    return;
+                }
+                try {
+                    const [stRes, saRes, tuRes] = await Promise.all([
+                        fetch(`/api/students/by-uid/${encodeURIComponent(uid)}`, opts),
+                        fetch(`/api/sale-transactions?year=${year}`, opts),
+                        fetch("/api/topup-transactions", opts)
+                    ]);
+                    const st = await stRes.json();
+                    const sa = await saRes.json();
+                    const tu = await tuRes.json();
+
+                    if (stRes.ok && st.ok && st.data) {
+                        document.getElementById("wali-stat-saldo").textContent = formatRupiah(st.data.saldo ?? 0);
+                    }
+                    if (saRes.ok && sa.ok && sa.data) {
+                        document.getElementById("wali-stat-belanja").textContent = formatRupiah(sa.data.totalNominal ?? 0);
+                    }
+                    if (tuRes.ok && tu.ok && Array.isArray(tu.data)) {
+                        const n = tu.data.filter((t) => String(t.uid || "") === uid).length;
+                        document.getElementById("wali-stat-topup").textContent = String(n);
+                    }
+                } catch {
+                    /* abaikan */
+                }
+                return;
+            }
+
             try {
-                const response = await fetch("/api/topup-transactions", { credentials: "same-origin" });
-                const result = await response.json();
-                const n = response.ok && result.ok && Array.isArray(result.data) ? result.data.length : 0;
-                document.getElementById("stat-topup").textContent = String(n);
+                const [stRes, prRes, saRes, tuRes] = await Promise.all([
+                    fetch("/api/students", opts),
+                    fetch("/api/products", opts),
+                    fetch("/api/sale-transactions", opts),
+                    fetch("/api/topup-transactions", opts)
+                ]);
+                const st = await stRes.json();
+                const pr = await prRes.json();
+                const sa = await saRes.json();
+                const tu = await tuRes.json();
+
+                if (stRes.ok && st.ok && Array.isArray(st.data)) {
+                    document.getElementById("stat-siswa").textContent = String(st.data.length);
+                }
+                if (prRes.ok && pr.ok && Array.isArray(pr.data)) {
+                    const n = pr.data.filter((p) => p.aktif !== false).length;
+                    document.getElementById("stat-produk").textContent = String(n);
+                } else {
+                    document.getElementById("stat-produk").textContent = "0";
+                }
+                if (saRes.ok && sa.ok && sa.data && typeof sa.data.count === "number") {
+                    document.getElementById("stat-pos").textContent = String(sa.data.count);
+                } else {
+                    document.getElementById("stat-pos").textContent = "0";
+                }
+                if (tuRes.ok && tu.ok && Array.isArray(tu.data)) {
+                    document.getElementById("stat-topup").textContent = String(tu.data.length);
+                } else {
+                    document.getElementById("stat-topup").textContent = "0";
+                }
             } catch {
+                document.getElementById("stat-siswa").textContent = "0";
+                document.getElementById("stat-produk").textContent = "0";
+                document.getElementById("stat-pos").textContent = "0";
                 document.getElementById("stat-topup").textContent = "0";
             }
         })();
-        document.getElementById("stat-pos").textContent = getTransactions().length;
 
         document.getElementById("btn-logout").addEventListener("click", () => {
             logout();

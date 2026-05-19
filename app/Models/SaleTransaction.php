@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class SaleTransaction extends Model
 {
     protected $fillable = [
+        'kode_transaksi',
         'student_uid',
         'student_name',
         'nominal',

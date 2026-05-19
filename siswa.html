@@ -12,7 +12,7 @@
         <div id="app-header"></div>
         <div class="d-flex flex-wrap gap-2 mb-4 align-items-center">
             <button class="btn btn-primary" id="btn-add" type="button">Tambah Siswa</button>
-            <a class="btn btn-outline-secondary" id="btn-download-template" href="/api/students/template">Unduh Template Excel</a>
+            <button class="btn btn-outline-secondary" id="btn-download-template" type="button">Unduh Template Excel</button>
             <input type="file" id="bulk-file" class="d-none" accept=".xlsx,.xls,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
             <button class="btn btn-outline-primary" id="btn-import-bulk" type="button">Impor Excel (massal)</button>
         </div>
@@ -137,7 +137,18 @@
         });
         let editingUid = "";
         let studentsCache = [];
-        const studentModal = new bootstrap.Modal(document.getElementById("studentModal"));
+        let studentModal = null;
+
+        function getStudentModal() {
+            if (!studentModal) {
+                studentModal = new bootstrap.Modal(document.getElementById("studentModal"));
+            }
+            return studentModal;
+        }
+
+        function apiFetch(url, options = {}) {
+            return fetch(url, typeof kantinFetchOpts === "function" ? kantinFetchOpts(options) : { credentials: "same-origin", ...options });
+        }
 
         function formatRupiah(value) {
             return `Rp${(value || 0).toLocaleString("id-ID")}`;
@@ -184,7 +195,7 @@
             document.getElementById("student-modal-title").textContent = "Tambah Siswa";
             document.getElementById("reg-uid").readOnly = false;
             clearForm();
-            studentModal.show();
+            getStudentModal().show();
         }
 
         function findStudentByUid(uid) {
@@ -192,23 +203,41 @@
         }
 
         async function fetchStudents() {
-            const response = await fetch("/api/students");
-            const result = await response.json();
+            if (typeof ensureApiToken === "function") {
+                await ensureApiToken();
+            }
+            const response = await apiFetch("/api/students");
+            if (response.status === 401) {
+                window.location.href = "./login.html";
+                throw new Error("Sesi habis. Silakan login ulang.");
+            }
+            let result;
+            try {
+                result = await response.json();
+            } catch {
+                throw new Error("Respons server tidak valid. Login ulang lalu coba lagi.");
+            }
+            if (response.status === 403) {
+                throw new Error(formatApiErrorMessage(result, "Akses ditolak. Login ulang sebagai admin."));
+            }
             if (!response.ok || !result.ok) {
-                throw new Error(result.message || "Gagal mengambil data siswa.");
+                throw new Error(formatApiErrorMessage(result, "Gagal mengambil data siswa."));
+            }
+            if (!Array.isArray(result.data)) {
+                throw new Error("Format data siswa tidak valid.");
             }
 
-            studentsCache = result.data || [];
+            studentsCache = result.data;
             return studentsCache;
         }
 
         async function createStudent(payload) {
-            const response = await fetch("/api/students", {
+            const response = await apiFetch("/api/students", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload)
             });
-            const result = await response.json();
+            const result = await readApiJson(response);
             if (!response.ok || !result.ok) {
                 return { ok: false, message: result.message || "Gagal menyimpan data siswa." };
             }
@@ -217,12 +246,12 @@
         }
 
         async function updateStudent(uid, payload) {
-            const response = await fetch(`/api/students/${encodeURIComponent(uid)}`, {
+            const response = await apiFetch(`/api/students/${encodeURIComponent(uid)}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload)
             });
-            const result = await response.json();
+            const result = await readApiJson(response);
             if (!response.ok || !result.ok) {
                 return { ok: false, message: result.message || "Gagal memperbarui data siswa." };
             }
@@ -231,10 +260,10 @@
         }
 
         async function removeStudent(uid) {
-            const response = await fetch(`/api/students/${encodeURIComponent(uid)}`, {
+            const response = await apiFetch(`/api/students/${encodeURIComponent(uid)}`, {
                 method: "DELETE"
             });
-            const result = await response.json();
+            const result = await readApiJson(response);
             if (!response.ok || !result.ok) {
                 return { ok: false, message: result.message || "Gagal menghapus data siswa." };
             }
@@ -245,16 +274,28 @@
         async function importStudentsBulk(file) {
             const body = new FormData();
             body.append("file", file);
-            const response = await fetch("/api/students/import", {
+            const response = await apiFetch("/api/students/import", {
                 method: "POST",
                 body
             });
-            const result = await response.json();
+            let result;
+            try {
+                result = await readApiJson(response);
+            } catch (e) {
+                return { ok: false, message: e.message || "Respons impor tidak valid. Login ulang lalu coba lagi." };
+            }
+            if (response.status === 401) {
+                window.location.href = "./login.html";
+                return { ok: false, message: "Sesi habis." };
+            }
+            if (response.status === 403) {
+                return { ok: false, message: formatApiErrorMessage(result, "Akses impor ditolak. Gunakan akun admin.") };
+            }
             if (!response.ok || !result.ok) {
-                return { ok: false, message: result.message || "Gagal mengimpor berkas Excel." };
+                return { ok: false, message: formatApiErrorMessage(result, "Gagal mengimpor berkas Excel.") };
             }
 
-            return { ok: true, ...result.data };
+            return { ok: true, ...(result.data || {}) };
         }
 
         function openEditModal(uid) {
@@ -280,7 +321,7 @@
             document.getElementById("reg-nohp-wali").value = student.noHpWali || "";
             document.getElementById("reg-alergi-makanan").value = student.alergiMakanan || "";
             document.getElementById("reg-catatan-khusus").value = student.catatanKhusus || "";
-            studentModal.show();
+            getStudentModal().show();
         }
 
         function renderStudentTable() {
@@ -293,7 +334,7 @@
             }
 
             tableBody.innerHTML = students
-                .sort((a, b) => a.nama.localeCompare(b.nama))
+                .sort((a, b) => String(a.nama || "").localeCompare(String(b.nama || ""), "id"))
                 .map((student) => {
                     return `<tr>
                         <td>${student.uid}</td>
@@ -311,11 +352,13 @@
         }
 
         async function reloadStudentTable() {
+            const tableBody = document.getElementById("student-table");
+            tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-secondary">Memuat data siswa…</td></tr>`;
             try {
                 await fetchStudents();
                 renderStudentTable();
             } catch (error) {
-                alert(error.message || "Gagal memuat data siswa.");
+                tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${error.message || "Gagal memuat data siswa."}<br><small class="text-secondary">Logout, login ulang sebagai admin, lalu buka halaman ini lagi.</small></td></tr>`;
             }
         }
 
@@ -341,12 +384,44 @@
                 return;
             }
             const errCount = result.errors?.length || 0;
-            const errNote = errCount ? ` Galat baris: ${errCount} (cek konsol jika perlu).` : "";
+            if ((result.created ?? 0) === 0 && (result.updated ?? 0) === 0 && errCount > 0) {
+                const sample = result.errors
+                    .slice(0, 5)
+                    .map((e) => `Baris ${e.row}: ${e.message}`)
+                    .join("\n");
+                alert(`Tidak ada baris yang berhasil diimpor.\n\n${sample}${errCount > 5 ? "\n..." : ""}`);
+                return;
+            }
+            const errNote = errCount ? ` Galat baris: ${errCount} (cek konsol).` : "";
             if (errCount && Array.isArray(result.errors)) {
                 console.warn("Import row errors:", result.errors);
             }
-            alert(`Impor selesai. Baru: ${result.created}, diperbarui: ${result.updated}. Lewati baris kosong: ${result.skipped_empty_rows}.${errNote}`);
+            alert(`Impor selesai. Baru: ${result.created ?? 0}, diperbarui: ${result.updated ?? 0}. Lewati baris kosong: ${result.skipped_empty_rows ?? 0}.${errNote}`);
             await reloadStudentTable();
+        });
+
+        document.getElementById("btn-download-template").addEventListener("click", async () => {
+            try {
+                const response = await apiFetch("/api/students/template");
+                if (response.status === 401) {
+                    window.location.href = "./login.html";
+                    return;
+                }
+                if (!response.ok) {
+                    const result = await readApiJson(response).catch(() => ({}));
+                    alert(formatApiErrorMessage(result, "Gagal mengunduh template."));
+                    return;
+                }
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "template_impor_siswa_kantin.xlsx";
+                a.click();
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                alert(e.message || "Gagal mengunduh template.");
+            }
         });
 
         document.getElementById("student-table").addEventListener("click", async (event) => {
@@ -416,11 +491,13 @@
             }
 
             alert(editingUid ? "Data siswa berhasil diperbarui." : "Data siswa berhasil disimpan.");
-            studentModal.hide();
+            getStudentModal().hide();
             await reloadStudentTable();
         });
 
-        reloadStudentTable();
+        (async () => {
+            await reloadStudentTable();
+        })();
     </script>
 </body>
 </html>

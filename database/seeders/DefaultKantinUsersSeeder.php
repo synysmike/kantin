@@ -38,16 +38,19 @@ class DefaultKantinUsersSeeder extends Seeder
         ];
 
         foreach ($users as $item) {
-            User::query()->updateOrCreate(
+            $roleName = $item['role'];
+            $user = User::query()->updateOrCreate(
                 ['username' => $item['username']],
                 [
                     'name' => $item['name'],
                     'email' => $item['email'],
                     'password' => Hash::make($item['password']),
-                    'role' => $item['role'],
                     'student_uid' => $item['student_uid'],
                 ]
             );
+            if (in_array($roleName, ['admin', 'kasir', 'wali'], true)) {
+                $user->syncRoles([$roleName]);
+            }
         }
     }
 }

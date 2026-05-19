@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Student;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -28,6 +30,22 @@ class StudentController extends Controller
         ]);
     }
 
+    public function showByUid(string $uid): JsonResponse
+    {
+        $student = Student::query()->where('uid', $uid)->first();
+        if (! $student) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Data siswa tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'data' => $this->toPayload($student),
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $this->validatePayload($request, null);
@@ -44,11 +62,22 @@ class StudentController extends Controller
     public function update(Request $request, string $uid): JsonResponse
     {
         $student = Student::query()->where('uid', $uid)->first();
-        if (!$student) {
+        if (! $student) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Data siswa tidak ditemukan.',
             ], 404);
+        }
+
+        $user = Auth::user();
+        if ($user instanceof User && $user->hasRole('wali')) {
+            $linked = trim((string) ($user->student_uid ?? ''));
+            if ($linked === '' || $linked !== $uid) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'Anda hanya dapat mengubah biodata siswa yang tertaut pada akun ini.',
+                ], 403);
+            }
         }
 
         $validated = $this->validatePayload($request, $student);
@@ -65,7 +94,7 @@ class StudentController extends Controller
     public function destroy(string $uid): JsonResponse
     {
         $student = Student::query()->where('uid', $uid)->first();
-        if (!$student) {
+        if (! $student) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Data siswa tidak ditemukan.',
@@ -150,11 +179,20 @@ class StudentController extends Controller
             ], 422);
         }
 
-        $spreadsheet = IOFactory::load($path);
+        try {
+            $spreadsheet = IOFactory::load($path);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'ok' => false,
+                'message' => 'Gagal membaca Excel. Pastikan format .xlsx/.xls valid (disarankan unduh template dari halaman ini).',
+            ], 422);
+        }
         $sheet = $spreadsheet->getActiveSheet();
         $highestRow = $sheet->getHighestDataRow();
         $highestColumn = $sheet->getHighestDataColumn();
-        $headerRow = $sheet->rangeToArray('A1:' . $highestColumn . '1', null, true, false)[0];
+        $headerRow = $sheet->rangeToArray('A1:'.$highestColumn.'1', null, true, false)[0];
 
         try {
             $colIndexes = $this->resolveImportColumns($headerRow);
@@ -171,12 +209,13 @@ class StudentController extends Controller
         $errors = [];
 
         for ($row = 2; $row <= $highestRow; $row++) {
-            $rowValues = $sheet->rangeToArray('A' . $row . ':' . $highestColumn . $row, null, true, false)[0];
+            $rowValues = $sheet->rangeToArray('A'.$row.':'.$highestColumn.$row, null, true, false)[0];
             $cells = $this->cellsByKey($rowValues, $colIndexes);
 
-            $uid = isset($cells['uid']) ? trim((string) $cells['uid']) : '';
+            $uid = $this->normalizeImportUid($cells['uid'] ?? null);
             if ($uid === '') {
                 $skipped++;
+
                 continue;
             }
 
@@ -229,7 +268,7 @@ class StudentController extends Controller
         $required = ['uid', 'nama'];
         foreach ($required as $req) {
             if (! isset($map[$req])) {
-                throw new \InvalidArgumentException('Kolom wajib "' . $req . '" tidak ditemukan di baris header. Gunakan template unduhan.');
+                throw new \InvalidArgumentException('Kolom wajib "'.$req.'" tidak ditemukan di baris header. Gunakan template unduhan.');
             }
         }
 
@@ -302,7 +341,7 @@ class StudentController extends Controller
      */
     private function payloadFromImportCells(array $cells): array
     {
-        $uid = trim((string) ($cells['uid'] ?? ''));
+        $uid = $this->normalizeImportUid($cells['uid'] ?? null);
         $nama = trim((string) ($cells['nama'] ?? ''));
         if ($uid === '' || $nama === '') {
             throw new \InvalidArgumentException('UID dan nama wajib diisi.');
@@ -354,6 +393,19 @@ class StudentController extends Controller
     {
         if ($value === null || $value === '') {
             return null;
+        }
+
+        return trim((string) $value);
+    }
+
+    private function normalizeImportUid(mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+
+        if (is_numeric($value)) {
+            return (string) (int) round((float) $value);
         }
 
         return trim((string) $value);

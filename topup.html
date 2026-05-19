@@ -32,6 +32,7 @@
                     <table class="table table-hover align-middle">
                         <thead>
                             <tr>
+                                <th>Kode transaksi</th>
                                 <th>Tanggal</th>
                                 <th>UID</th>
                                 <th>Nama siswa</th>
@@ -39,7 +40,7 @@
                                 <th class="text-end">Nominal</th>
                                 <th>Status</th>
                                 <th>Verifikator</th>
-                                <th class="text-end">Aksi</th>
+                                <th class="text-end">Aksi / struk</th>
                             </tr>
                         </thead>
                         <tbody id="topup-table"></tbody>
@@ -61,7 +62,8 @@
                     <div class="row g-3">
                         <div class="col-md-4">
                             <label for="topup-uid" class="form-label">ID Kartu (UID)</label>
-                            <input type="text" id="topup-uid" class="form-control" placeholder="Masukkan UID">
+                            <input type="text" id="topup-uid" class="form-control" placeholder="Masukkan UID" autocomplete="off">
+                            <div class="form-text d-none" id="topup-uid-wali-hint">UID siswa tertaut — tidak dapat diubah.</div>
                         </div>
                         <div class="col-md-4">
                             <label for="topup-amount" class="form-label">Nominal Top Up (Rp)</label>
@@ -108,8 +110,28 @@
         </div>
     </div>
 
+    <div class="modal fade" id="rejectReasonModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header border-danger border-opacity-25">
+                    <h2 class="modal-title fs-5 text-danger">Pengajuan Top Up Ditolak</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <dl class="row small mb-3" id="reject-reason-meta"></dl>
+                    <p class="fw-semibold mb-1">Keterangan penolakan</p>
+                    <div class="border rounded bg-light p-3" id="reject-reason-text">—</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="./auth.js"></script>
     <script src="./header.js"></script>
+    <script src="/topup-struk.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         const session = requireModuleAccess("topup");
@@ -134,6 +156,29 @@
         let topupsCache = [];
         let uploadedProof = null;
         const topupModal = new bootstrap.Modal(document.getElementById("topupModal"));
+        const rejectReasonModal = new bootstrap.Modal(document.getElementById("rejectReasonModal"));
+
+        function isTopupRejected(item) {
+            return item.status === "Dibatalkan";
+        }
+
+        function openRejectReasonModal(item) {
+            const meta = document.getElementById("reject-reason-meta");
+            meta.innerHTML = `
+                <dt class="col-4 text-secondary">Kode transaksi</dt><dd class="col-8"><code>${item.kodeTransaksi || "-"}</code></dd>
+                <dt class="col-4 text-secondary">UID</dt><dd class="col-8"><code>${item.uid || "-"}</code></dd>
+                <dt class="col-4 text-secondary">Nama siswa</dt><dd class="col-8">${item.namaSiswa || "-"}</dd>
+                <dt class="col-4 text-secondary">Nominal</dt><dd class="col-8">${formatRupiah(item.nominal)}</dd>
+                <dt class="col-4 text-secondary">Tanggal</dt><dd class="col-8">${item.tanggalTransaksi || "-"}</dd>
+                <dt class="col-4 text-secondary">Referensi</dt><dd class="col-8">${item.kodeReferensi || "-"}</dd>
+                <dt class="col-4 text-secondary">Verifikator</dt><dd class="col-8">${item.petugasVerifikator || "-"}</dd>
+            `;
+            const alasan = (item.catatanKeamanan || "").trim();
+            document.getElementById("reject-reason-text").textContent = alasan
+                ? alasan
+                : "Admin tidak mencantumkan keterangan penolakan.";
+            rejectReasonModal.show();
+        }
 
         async function fetchTopups() {
             const url = isWali && linkedUid ? `/api/topup-transactions?uid=${encodeURIComponent(linkedUid)}` : "/api/topup-transactions";
@@ -193,8 +238,26 @@
                     : "");
         }
 
+        function applyTopupUidFieldState(uidValue) {
+            const uidEl = document.getElementById("topup-uid");
+            const hintEl = document.getElementById("topup-uid-wali-hint");
+            if (isWali) {
+                uidEl.value = linkedUid || uidValue || "";
+                uidEl.disabled = true;
+                uidEl.classList.add("bg-light");
+                hintEl.classList.remove("d-none");
+            } else {
+                uidEl.disabled = false;
+                uidEl.classList.remove("bg-light");
+                hintEl.classList.add("d-none");
+                if (uidValue !== undefined) {
+                    uidEl.value = uidValue;
+                }
+            }
+        }
+
         function clearTopupForm() {
-            document.getElementById("topup-uid").value = isWali ? linkedUid : "";
+            applyTopupUidFieldState(isWali ? linkedUid : "");
             document.getElementById("topup-amount").value = "";
             document.getElementById("topup-date").value = new Date().toISOString().slice(0, 10);
             document.getElementById("topup-channel").value = "Tunai";
@@ -208,7 +271,7 @@
 
         function getTopupPayload() {
             const payload = {
-                uid: document.getElementById("topup-uid").value.trim(),
+                uid: isWali ? linkedUid : document.getElementById("topup-uid").value.trim(),
                 nominal: document.getElementById("topup-amount").value,
                 tanggalTransaksi: document.getElementById("topup-date").value,
                 channelPembayaran: document.getElementById("topup-channel").value,
@@ -231,7 +294,6 @@
             editingItem = null;
             document.getElementById("topup-modal-title").textContent = "Tambah Top Up";
             clearTopupForm();
-            document.getElementById("topup-uid").readOnly = isWali;
             topupModal.show();
         }
 
@@ -248,8 +310,7 @@
             editingTopupId = item.id;
             editingItem = { ...item };
             document.getElementById("topup-modal-title").textContent = "Edit Top Up";
-            document.getElementById("topup-uid").value = item.uid || "";
-            document.getElementById("topup-uid").readOnly = isWali;
+            applyTopupUidFieldState(isWali ? linkedUid : (item.uid || ""));
             document.getElementById("topup-amount").value = item.nominal || "";
             document.getElementById("topup-date").value = item.tanggalTransaksi || "";
             document.getElementById("topup-channel").value = item.channelPembayaran || "Tunai";
@@ -272,7 +333,7 @@
                 .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
             const tableBody = document.getElementById("topup-table");
             if (!rows.length) {
-                tableBody.innerHTML = `<tr><td colspan="8" class="text-center text-secondary">Belum ada transaksi top up.</td></tr>`;
+                tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-secondary">Belum ada transaksi top up.</td></tr>`;
                 return;
             }
 
@@ -281,17 +342,27 @@
                     ? `<button type="button" class="btn btn-sm btn-outline-primary me-1" data-action="edit" data-id="${item.id}">Edit</button>`
                     : "";
                 const delBtn = canDelete(item)
-                    ? `<button type="button" class="btn btn-sm btn-outline-danger" data-action="delete" data-id="${item.id}">Hapus</button>`
+                    ? `<button type="button" class="btn btn-sm btn-outline-danger ms-1" data-action="delete" data-id="${item.id}">Hapus</button>`
                     : "";
+                const strukBtn = item.status === "Disetujui"
+                    ? `<button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-action="print" data-id="${item.id}" title="Cetak struk">Struk</button>`
+                    : "";
+                const rejectBtn = isTopupRejected(item)
+                    ? `<button type="button" class="btn btn-sm btn-outline-danger ms-1" data-action="reject-info" data-id="${item.id}" title="Lihat keterangan penolakan">Keterangan ditolak</button>`
+                    : "";
+                const statusCell = isTopupRejected(item)
+                    ? `<span class="badge text-bg-danger">Ditolak</span>`
+                    : item.status;
                 return `<tr>
+                    <td><code class="small">${item.kodeTransaksi || "-"}</code></td>
                     <td>${item.tanggalTransaksi || "-"}</td>
                     <td>${item.uid}</td>
                     <td>${item.namaSiswa || "-"}</td>
                     <td>${item.kodeReferensi || "-"}</td>
                     <td class="text-end">${formatRupiah(item.nominal)}</td>
-                    <td>${item.status}</td>
+                    <td>${statusCell}</td>
                     <td>${item.petugasVerifikator || "-"}</td>
-                    <td class="text-end">${editBtn}${delBtn}</td>
+                    <td class="text-end">${editBtn}${delBtn}${strukBtn}${rejectBtn}</td>
                 </tr>`;
             }).join("");
         }
@@ -359,6 +430,23 @@
             }
             if (action === "edit") {
                 openEditTopupModal(id);
+                return;
+            }
+
+            if (action === "print") {
+                if (typeof printTopupStruk !== "function") {
+                    alert("Skrip struk tidak dimuat. Muat ulang halaman.");
+                    return;
+                }
+                printTopupStruk(selectedItem);
+                return;
+            }
+
+            if (action === "reject-info") {
+                if (!isTopupRejected(selectedItem)) {
+                    return;
+                }
+                openRejectReasonModal(selectedItem);
                 return;
             }
 

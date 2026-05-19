@@ -13,6 +13,7 @@ class TopupTransaction extends Model
     public const STATUS_DIBATALKAN = 'Dibatalkan';
 
     protected $fillable = [
+        'kode_transaksi',
         'student_uid',
         'student_name',
         'nominal',

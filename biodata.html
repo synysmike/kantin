@@ -76,7 +76,6 @@
     </main>
 
     <script src="./auth.js"></script>
-    <script src="./app.js"></script>
     <script src="./header.js"></script>
     <script>
         const session = requireModuleAccess("biodata");
@@ -86,6 +85,11 @@
             backHref: "./index.html"
         });
         const activeUid = session?.studentUid || "";
+        const isAdminViewer = session?.role === "admin";
+
+        function apiFetch(url, options = {}) {
+            return fetch(url, typeof kantinFetchOpts === "function" ? kantinFetchOpts(options) : { credentials: "same-origin", ...options });
+        }
 
         function setFormData(student) {
             document.getElementById("bio-no-induk").value = student.noInduk || "";
@@ -100,45 +104,86 @@
             document.getElementById("bio-catatan").value = student.catatanKhusus || "";
         }
 
-        if (!activeUid) {
-            alert("Akun wali murid belum ditautkan ke kartu siswa. Hubungi admin.");
-            window.location.href = "./index.html";
-        } else {
-            const student = getStudentByUid(activeUid);
-            if (!student) {
-                alert("Data siswa untuk akun wali murid belum tersedia. Hubungi admin.");
-                window.location.href = "./index.html";
-            } else {
-                setFormData(student);
-            }
-        }
-
-        document.getElementById("btn-simpan").addEventListener("click", () => {
-            const biodata = {
-                noInduk: document.getElementById("bio-no-induk").value.trim(),
+        function collectPayload() {
+            return {
+                no_induk: document.getElementById("bio-no-induk").value.trim(),
                 nama: document.getElementById("bio-nama").value.trim(),
                 kelas: document.getElementById("bio-kelas").value.trim(),
-                jenisKelamin: document.getElementById("bio-jenis-kelamin").value,
-                tanggalLahir: document.getElementById("bio-tanggal-lahir").value,
-                alamatRumah: document.getElementById("bio-alamat-rumah").value.trim(),
-                namaWali: document.getElementById("bio-nama-wali").value.trim(),
-                noHpWali: document.getElementById("bio-nohp-wali").value.trim(),
-                alergiMakanan: document.getElementById("bio-alergi").value.trim(),
-                catatanKhusus: document.getElementById("bio-catatan").value.trim()
+                jenis_kelamin: document.getElementById("bio-jenis-kelamin").value,
+                tanggal_lahir: document.getElementById("bio-tanggal-lahir").value || null,
+                alamat_rumah: document.getElementById("bio-alamat-rumah").value.trim(),
+                nama_wali: document.getElementById("bio-nama-wali").value.trim(),
+                no_hp_wali: document.getElementById("bio-nohp-wali").value.trim(),
+                alergi_makanan: document.getElementById("bio-alergi").value.trim(),
+                catatan_khusus: document.getElementById("bio-catatan").value.trim()
             };
+        }
 
-            if (!biodata.nama) {
+        async function loadStudent(uid) {
+            if (typeof ensureApiToken === "function") {
+                await ensureApiToken();
+            }
+            const response = await apiFetch(`/api/students/by-uid/${encodeURIComponent(uid)}`);
+            const result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(formatApiErrorMessage(result, "Gagal memuat biodata siswa."));
+            }
+            setFormData(result.data);
+        }
+
+        if (!activeUid) {
+            if (isAdminViewer) {
+                document.querySelector(".card.shadow-sm.mb-4 .card-body").innerHTML =
+                    '<p class="mb-2 fw-semibold">Mode admin</p>' +
+                    '<p class="text-secondary mb-2">Halaman ini untuk wali yang sudah ditaut ke UID siswa. Sebagai admin, ubah biodata lewat menu <a href="./siswa.html">Kartu Siswa</a>.</p>' +
+                    '<a class="btn btn-sm btn-primary" href="./siswa.html">Buka Kartu Siswa</a>';
+                document.querySelectorAll("#bio-no-induk, #bio-nama, #bio-kelas, #bio-jenis-kelamin, #bio-tanggal-lahir, #bio-alamat-rumah, #bio-nama-wali, #bio-nohp-wali, #bio-alergi, #bio-catatan, #btn-simpan").forEach((el) => {
+                    el.disabled = true;
+                });
+            } else {
+                alert("Akun wali murid belum ditautkan ke kartu siswa. Hubungi admin.");
+                window.location.href = "./index.html";
+            }
+        } else {
+            loadStudent(activeUid).catch((e) => {
+                alert(e.message || "Data siswa belum tersedia.");
+                window.location.href = "./index.html";
+            });
+        }
+
+        document.getElementById("btn-simpan").addEventListener("click", async () => {
+            const payload = collectPayload();
+            if (!payload.nama) {
                 alert("Nama siswa tidak boleh kosong.");
                 return;
             }
-
-            const result = updateBiodataSiswa(activeUid, biodata);
-            if (!result.ok) {
-                alert(result.message);
+            if (!activeUid) {
                 return;
             }
 
-            alert("Biodata siswa berhasil diperbarui.");
+            const btn = document.getElementById("btn-simpan");
+            btn.disabled = true;
+            try {
+                if (typeof ensureApiToken === "function") {
+                    await ensureApiToken();
+                }
+                const response = await apiFetch(`/api/students/${encodeURIComponent(activeUid)}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json", Accept: "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                if (!response.ok || !result.ok) {
+                    alert(formatApiErrorMessage(result, "Gagal menyimpan biodata."));
+                    return;
+                }
+                alert("Biodata siswa berhasil diperbarui.");
+                setFormData(result.data);
+            } catch {
+                alert("Gagal menyimpan biodata. Periksa koneksi atau login ulang.");
+            } finally {
+                btn.disabled = false;
+            }
         });
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>

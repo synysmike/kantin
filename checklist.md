@@ -20,13 +20,15 @@ Legenda integrasi backend:
 | `users.html` | `/users` | `users.blade.php` | Kelola user |
 | `topup.html` | `/topup` | `topup.blade.php` | Top up saldo |
 | `pos.html` | `/pos` | `pos.blade.php` | Kasir POS |
-| `produk.html` | `/produk` | `produk.blade.php` | Master produk |
-| `pembukuan.html` | `/pembukuan` | `pembukuan.blade.php` | Pembukuan |
+| `produk.html` | `/produk` | `produk.blade.php` | Master produk; opsional taut ke entri Keuangan |
+| `kategori.html` | `/kategori` | `kategori.blade.php` | Master kategori produk |
+| `pembukuan.html` | `/pembukuan` | `pembukuan.blade.php` | Pembukuan + (admin) dana masuk dari Keuangan |
+| `keuangan.html` | `/keuangan` | `keuangan.blade.php` | Dana masuk, bukti, verifikasi; terhubung produk & pembukuan |
 | `log.html` | `/log` | `log.blade.php` | System log |
-| `tahun.html` | `/tahun` | `tahun.blade.php` | Ringkasan per tahun |
+| `topup-verifikasi.html` | `/topup-verifikasi` | `topup-verifikasi.blade.php` | Verifikasi top up (jika dipakai) |
 | `biodata.html` | `/biodata` | `biodata.blade.php` | Edit biodata (wali) |
 
-Redirect: `/*.html` → path tanpa `.html` (lihat `routes/web.php`).
+Redirect: `/*.html` → path tanpa `.html`; `/tahun` dan `/tahun.html` → `/pembukuan` (lihat `routes/web.php`).
 
 ---
 
@@ -42,10 +44,12 @@ Centang kolom yang sudah selesai (`[x]`) / belum (`[ ]`).
 | Kelola user | `users.html` | [x] | `/users` | [x] DB | CRUD (`/api/manage-users*`) |
 | Top up | `topup.html` | [x] | `/topup` | [ ] LS | `app.js` + siswa lokal (perlu sinkron DB siswa) |
 | Kasir POS | `pos.html` | [x] | `/pos` | [ ] LS + [x] API catat jual | Checkout & stok di `app.js`; sukses → `POST /api/sale-transactions` |
-| Kelola produk | `produk.html` | [x] | `/produk` | [ ] LS | |
-| Pembukuan | `pembukuan.html` | [x] | `/pembukuan` | [x] DB | Ringkasan dari `sale_transactions` (`/api/pembukuan/*`); tidak memuat `app.js` |
+| Master kategori | `kategori.html` | [x] | `/kategori` | [x] DB | `/api/product-categories` |
+| Kelola produk | `produk.html` | [x] | `/produk` | [x] DB | CRUD `/api/products*`; sumber modal opsional `financeEntryId` → `/api/finance-entries` |
+| Keuangan | `keuangan.html` | [x] | `/keuangan` | [x] DB | Dana masuk + bukti + verifikasi (`/api/finance-entries*`); admin; kasir baca daftar untuk dropdown produk |
+| Pembukuan | `pembukuan.html` | [x] | `/pembukuan` | [x] DB | Ringkasan `sale_transactions` + top up (`/api/pembukuan/*`); admin: blok **dana masuk** dari `finance_entries`; tidak memuat `app.js` |
 | System log | `log.html` | [x] | `/log` | [ ] LS | |
-| Tahun transaksi | `tahun.html` | [x] | `/tahun` | [ ] LS | |
+| Tahun transaksi | _(redirect)_ | — | `/tahun` → `/pembukuan` | — | Pemilihan tahun di `pembukuan.html` |
 | Biodata siswa | `biodata.html` | [x] | `/biodata` | [ ] LS | Bisa dialihkan ke API siswa |
 
 ---
@@ -54,7 +58,7 @@ Centang kolom yang sudah selesai (`[x]`) / belum (`[ ]`).
 
 | File | Dilayani lewat rute | Keterangan |
 |------|---------------------|------------|
-| `auth.js` | `/auth.js` | Sesi, login API, `ROLE_LABELS`, `MODULE_ACCESS`, `requireModuleAccess` |
+| `auth.js` | `/auth.js` | Sesi, login API, `ROLE_LABELS`, `MODULE_ACCESS` (termasuk modul `keuangan`), `requireModuleAccess` |
 | `app.js` | `/app.js` | Data siswa lama (LS), produk, transaksi, topup, pembukuan, dll. |
 | `header.js` | `/header.js` | Header modul |
 | `header.css` | `/header.css` | Gaya header |
@@ -77,7 +81,9 @@ Centang kolom yang sudah selesai (`[x]`) / belum (`[ ]`).
 | Login | `POST /api/login` | [x] |
 | Siswa | `/api/students`, template, import | [x] |
 | Kelola user | `/api/manage-users` | [x] |
-| Pembukuan | `GET /api/pembukuan/years`, `GET /api/pembukuan/summary` | [x] |
+| Pembukuan | `GET /api/pembukuan/years`, `GET /api/pembukuan/summary` (summary menyertakan `danaMasuk` untuk admin) | [x] |
+| Keuangan | `GET/POST /api/finance-entries`, `POST .../verify`, `GET .../bukti` | [x] |
+| Produk | `GET/POST/PUT/DELETE /api/products`, kategori `/api/product-categories` | [x] |
 | Penjualan (sink ke pembukuan) | `POST /api/sale-transactions` | [x] |
 
 Detail request/response: lihat [`Readme.md`](Readme.md).
@@ -92,4 +98,4 @@ _(Tambah baris di sini jika ada modul baru tanpa pasangan `.html`.)_
 
 ---
 
-*Terakhir diselaraskan dengan struktur repositori (11 file HTML, rute di `web.php`).*
+*Terakhir diselaraskan dengan struktur repositori (file HTML di root + rute di `web.php`, termasuk Keuangan & integrasi produk/pembukuan).*

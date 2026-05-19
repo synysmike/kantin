@@ -75,8 +75,9 @@
                             <label for="pay-uid" class="form-label">Tap kartu untuk bayar</label>
                             <input type="text" id="pay-uid" class="form-control border-warning-subtle bg-warning-subtle"
                                 placeholder="Tap kartu di sini...">
+                            <div class="form-text" id="saldo-hint"></div>
                         </div>
-                        <button class="btn btn-success w-100" id="btn-bayar">Bayar Sekarang</button>
+                        <button class="btn btn-success w-100" id="btn-bayar" type="button">Bayar Sekarang</button>
                     </div>
                 </div>
             </div>
@@ -84,21 +85,38 @@
     </main>
 
     <script src="./auth.js"></script>
-    <script src="./app.js"></script>
     <script src="./header.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         requireModuleAccess("pos");
         renderAppHeader("app-header", {
             title: "Kasir (POS)",
-            subtitle: "Transaksi pembayaran dan checkout siswa",
+            subtitle: "Checkout ke database (saldo siswa, stok, pembukuan)",
             backHref: "./index.html",
             extraButtons: [
+                { href: "./kategori.html", label: "Master Kategori", className: "btn btn-sm btn-outline-primary" },
                 { href: "./produk.html", label: "Kelola Produk", className: "btn btn-sm btn-primary" }
             ]
         });
-        ensureProductsSeeded();
+
+        const fetchOpts = { credentials: "same-origin" };
+        let productsCache = [];
         const cart = [];
         let totalBayar = 0;
+
+        async function loadProducts() {
+            const response = await fetch("/api/products", fetchOpts);
+            const result = await response.json();
+            if (!response.ok || !result.ok) {
+                throw new Error(result.message || "Gagal memuat produk.");
+            }
+            productsCache = result.data || [];
+            return productsCache;
+        }
+
+        function getProductById(id) {
+            return productsCache.find((p) => p.id === id) || null;
+        }
 
         function formatRupiah(value) {
             return `Rp${value.toLocaleString("id-ID")}`;
@@ -124,16 +142,16 @@
 
         function renderProductButtons() {
             const list = document.getElementById("product-list");
-            const products = getProducts().filter((item) => item.aktif !== false);
+            const products = productsCache.filter((item) => item.aktif !== false);
             document.getElementById("product-count").textContent = `${products.length} item`;
             if (!products.length) {
-                list.innerHTML = `<p class="text-secondary mb-0">Belum ada produk aktif.</p>`;
+                list.innerHTML = `<p class="text-secondary mb-0">Belum ada produk aktif. <a href="./produk.html">Kelola produk</a></p>`;
                 return;
             }
 
             list.innerHTML = products.map((item) => {
                 const stok = Number.parseInt(item.stokAwal, 10) || 0;
-                return `<button class="btn product-btn text-start p-3" data-product-id="${item.id}" ${stok <= 0 ? "disabled" : ""}>
+                return `<button type="button" class="btn product-btn text-start p-3" data-product-id="${item.id}" ${stok <= 0 ? "disabled" : ""}>
                     <div class="fw-semibold">${item.nama}</div>
                     <div class="small text-secondary">${item.kategori || "Umum"}</div>
                     <div class="d-flex justify-content-between mt-2">
@@ -144,6 +162,35 @@
             }).join("");
         }
 
+        async function refreshSaldoHint() {
+            const uid = document.getElementById("pay-uid").value.trim();
+            const hint = document.getElementById("saldo-hint");
+            if (!uid) {
+                hint.textContent = "";
+                return;
+            }
+            try {
+                const response = await fetch(`/api/students/by-uid/${encodeURIComponent(uid)}`, fetchOpts);
+                const result = await response.json();
+                if (!response.ok || !result.ok) {
+                    hint.textContent = "UID tidak ditemukan di data siswa.";
+                    hint.className = "form-text text-danger";
+                    return;
+                }
+                hint.textContent = `Siswa: ${result.data.nama || "-"} · Saldo: ${formatRupiah(result.data.saldo || 0)}`;
+                hint.className = "form-text text-success";
+            } catch {
+                hint.textContent = "";
+            }
+        }
+
+        document.getElementById("pay-uid").addEventListener("blur", refreshSaldoHint);
+        document.getElementById("pay-uid").addEventListener("input", () => {
+            if (document.getElementById("pay-uid").value.trim().length < 3) {
+                document.getElementById("saldo-hint").textContent = "";
+            }
+        });
+
         document.getElementById("product-list").addEventListener("click", (event) => {
             const button = event.target.closest("button[data-product-id]");
             if (!button) {
@@ -153,6 +200,11 @@
             const product = getProductById(button.dataset.productId);
             if (!product) {
                 alert("Produk tidak ditemukan.");
+                return;
+            }
+            const stok = Number.parseInt(product.stokAwal, 10) || 0;
+            if (stok <= 0) {
+                alert("Stok habis.");
                 return;
             }
             cart.push({
@@ -177,45 +229,47 @@
             }
 
             const cartSnapshot = [...cart];
-            const result = prosesPembayaran(uid, totalBayar, cartSnapshot);
-            alert(result.message || "Pembayaran berhasil.");
-
-            if (result.ok) {
-                try {
-                    const persist = await fetch("/api/sale-transactions", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                            uid,
-                            namaSiswa: result.student?.nama || "",
-                            nominal: totalBayar,
-                            tanggal: new Date().toISOString(),
-                            items: cartSnapshot.map((item) => ({
-                                productId: item.productId,
-                                nama: item.nama,
-                                harga: item.harga,
-                                hargaBeli: item.hargaBeli
-                            }))
-                        })
-                    });
-                    const body = await persist.json();
-                    if (!persist.ok || !body.ok) {
-                        console.warn("Gagal mencatat transaksi ke server pembukuan:", body.message || persist.status);
-                    }
-                } catch (e) {
-                    console.warn("Gagal mencatat transaksi ke server:", e);
-                }
-
-                cart.length = 0;
-                renderCart();
-                renderProductButtons();
-                document.getElementById("pay-uid").value = "";
+            const response = await fetch("/api/sale-transactions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                ...fetchOpts,
+                body: JSON.stringify({
+                    uid,
+                    items: cartSnapshot.map((item) => ({ productId: item.productId }))
+                })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) {
+                alert(result.message || "Pembayaran gagal.");
+                return;
             }
+
+            const kode = result.data?.kodeTransaksi;
+            alert(
+                (result.message || "Pembayaran berhasil.") +
+                    (kode ? `\nKode transaksi: ${kode}` : "")
+            );
+            cart.length = 0;
+            renderCart();
+            try {
+                await loadProducts();
+                renderProductButtons();
+            } catch (e) {
+                console.warn(e);
+            }
+            document.getElementById("pay-uid").value = "";
+            document.getElementById("saldo-hint").textContent = "";
         });
 
-        renderCart();
-        renderProductButtons();
+        (async () => {
+            try {
+                await loadProducts();
+                renderCart();
+                renderProductButtons();
+            } catch (e) {
+                alert(e.message || "Gagal memuat produk. Pastikan sudah login sebagai admin/kasir.");
+            }
+        })();
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

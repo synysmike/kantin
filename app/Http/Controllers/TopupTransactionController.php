@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Student;
 use App\Models\TopupTransaction;
 use App\Models\User;
+use App\Support\TransactionCodeGenerator;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,6 +48,7 @@ class TopupTransactionController extends Controller
             ]);
         }
         $this->assertBuktiNotTooLarge($bukti);
+        $bukti = $this->withStoredBuktiFilename($bukti, $validated['tanggal_transaksi']);
 
         $this->assertWaliOwnsUid($user, $validated['student_uid']);
 
@@ -59,7 +62,14 @@ class TopupTransactionController extends Controller
                     ->lockForUpdate()
                     ->firstOrFail();
 
+                $at = Carbon::parse($validated['tanggal_transaksi'])->setTimeFrom(now());
+
                 return TopupTransaction::query()->create([
+                    'kode_transaksi' => TransactionCodeGenerator::next(
+                        TransactionCodeGenerator::PREFIX_TOPUP,
+                        'topup_transactions',
+                        $at
+                    ),
                     'student_uid' => $validated['student_uid'],
                     'student_name' => $student->nama,
                     'nominal' => $validated['nominal'],
@@ -72,7 +82,7 @@ class TopupTransactionController extends Controller
                     'catatan_keamanan' => $validated['catatan_keamanan'],
                 ]);
             });
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+        } catch (ModelNotFoundException) {
             return response()->json([
                 'ok' => false,
                 'message' => 'ID Kartu tidak ditemukan di data siswa.',
@@ -94,11 +104,12 @@ class TopupTransactionController extends Controller
         $incomingBukti = $this->normalizeBukti($validated['buktiTransaksi'] ?? null);
         if ($incomingBukti !== null) {
             $this->assertBuktiNotTooLarge($incomingBukti);
+            $incomingBukti = $this->withStoredBuktiFilename($incomingBukti, $validated['tanggal_transaksi']);
         }
 
         $this->assertWaliOwnsUid($user, $validated['student_uid']);
 
-        if ($user->role !== 'admin') {
+        if (! $user->hasRole('admin')) {
             if ($topupTransaction->status !== TopupTransaction::STATUS_DIPROSES) {
                 return response()->json([
                     'ok' => false,
@@ -124,7 +135,7 @@ class TopupTransactionController extends Controller
             }
         }
 
-        if ($user->role === 'wali' && $topupTransaction->student_uid !== $user->student_uid) {
+        if ($user->hasRole('wali') && $topupTransaction->student_uid !== $user->student_uid) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Akses ditolak.',
@@ -172,7 +183,7 @@ class TopupTransactionController extends Controller
                     $newStudent->increment('saldo', $current->nominal);
                 }
             });
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+        } catch (ModelNotFoundException) {
             return response()->json([
                 'ok' => false,
                 'message' => 'ID Kartu tidak ditemukan di data siswa.',
@@ -194,7 +205,7 @@ class TopupTransactionController extends Controller
     public function verify(Request $request, TopupTransaction $topupTransaction): JsonResponse
     {
         $user = $this->requireAuthenticatedUser();
-        if ($user->role !== 'admin') {
+        if (! $user->hasRole('admin')) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Hanya admin yang dapat memverifikasi top up.',
@@ -260,14 +271,14 @@ class TopupTransactionController extends Controller
     {
         $user = $this->requireAuthenticatedUser();
 
-        if ($user->role !== 'admin' && $topupTransaction->status !== TopupTransaction::STATUS_DIPROSES) {
+        if (! $user->hasRole('admin') && $topupTransaction->status !== TopupTransaction::STATUS_DIPROSES) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Hanya permohonan Diproses yang dapat dihapus.',
             ], 403);
         }
 
-        if ($user->role === 'wali' && $topupTransaction->student_uid !== $user->student_uid) {
+        if ($user->hasRole('wali') && $topupTransaction->student_uid !== $user->student_uid) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Akses ditolak.',
@@ -304,7 +315,7 @@ class TopupTransactionController extends Controller
     public function dump(Request $request): JsonResponse
     {
         $user = $this->requireAuthenticatedUser();
-        if ($user->role !== 'admin') {
+        if (! $user->hasRole('admin')) {
             return response()->json([
                 'ok' => false,
                 'message' => 'Hanya admin yang dapat menjalankan dump data dummy.',
@@ -330,7 +341,7 @@ class TopupTransactionController extends Controller
             }
 
             $txDate = Carbon::now()->subDays($item['daysAgo'])->toDateString();
-            $kodeReferensi = 'DUMMY-TU-' . ($index + 1) . '-' . $item['uid'];
+            $kodeReferensi = 'DUMMY-TU-'.($index + 1).'-'.$item['uid'];
 
             if (TopupTransaction::query()->where('kode_referensi', $kodeReferensi)->exists()) {
                 continue;
@@ -339,7 +350,13 @@ class TopupTransactionController extends Controller
             try {
                 DB::transaction(function () use ($item, $txDate, $kodeReferensi) {
                     $student = Student::query()->where('uid', $item['uid'])->lockForUpdate()->firstOrFail();
+                    $at = Carbon::parse($txDate)->setTimeFrom(now()->subDays($item['daysAgo']));
                     $topup = TopupTransaction::query()->create([
+                        'kode_transaksi' => TransactionCodeGenerator::next(
+                            TransactionCodeGenerator::PREFIX_TOPUP,
+                            'topup_transactions',
+                            $at
+                        ),
                         'student_uid' => $item['uid'],
                         'student_name' => $student->nama,
                         'nominal' => $item['nominal'],
@@ -352,7 +369,7 @@ class TopupTransactionController extends Controller
                             'name' => 'dummy-bukti.txt',
                             'type' => 'text/plain',
                             'size' => 12,
-                            'dataUrl' => 'https://dummy-bukti.local/' . $kodeReferensi,
+                            'dataUrl' => 'https://dummy-bukti.local/'.$kodeReferensi,
                         ],
                         'catatan_keamanan' => 'Data dummy untuk kebutuhan demo',
                     ]);
@@ -390,7 +407,7 @@ class TopupTransactionController extends Controller
 
     private function assertWaliOwnsUid(User $user, string $studentUid): void
     {
-        if ($user->role !== 'wali') {
+        if (! $user->hasRole('wali')) {
             return;
         }
         $linked = trim((string) ($user->student_uid ?? ''));
@@ -443,6 +460,43 @@ class TopupTransactionController extends Controller
     }
 
     /**
+     * Nama berkas bukti disimpan sebagai top_<tgl>_<jam>.<ext>
+     * (tgl = YYYYMMDD dari tanggal transaksi, jam = HHMMSS waktu simpan di server).
+     *
+     * @param  array<string, mixed>  $bukti
+     * @return array<string, mixed>
+     */
+    private function withStoredBuktiFilename(array $bukti, string $tanggalTransaksiYmd): array
+    {
+        $tanggal = Carbon::parse($tanggalTransaksiYmd)->format('Ymd');
+        $jam = now()->format('His');
+        $originalName = (string) ($bukti['name'] ?? '');
+        $mime = (string) ($bukti['type'] ?? '');
+        $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        if ($ext === '' || ! preg_match('/^[a-z0-9]{1,8}$/', $ext)) {
+            $ext = $this->extensionFromMimeType($mime);
+        }
+
+        $bukti['name'] = "top_{$tanggal}_{$jam}.{$ext}";
+
+        return $bukti;
+    }
+
+    private function extensionFromMimeType(string $mime): string
+    {
+        $mime = strtolower($mime);
+
+        return match (true) {
+            str_contains($mime, 'pdf') => 'pdf',
+            str_contains($mime, 'png') => 'png',
+            str_contains($mime, 'jpeg') || str_contains($mime, 'jpg') => 'jpg',
+            str_contains($mime, 'webp') => 'webp',
+            str_contains($mime, 'gif') => 'gif',
+            default => 'bin',
+        };
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function normalizeBukti(mixed $value): ?array
@@ -492,6 +546,7 @@ class TopupTransactionController extends Controller
     {
         return [
             'id' => $t->id,
+            'kodeTransaksi' => $t->kode_transaksi ?? '',
             'uid' => $t->student_uid,
             'namaSiswa' => $t->student_name ?? '',
             'nominal' => (int) $t->nominal,

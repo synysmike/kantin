@@ -143,10 +143,16 @@
         setLayerBackground(layerA, BACKGROUNDS[0]);
         window.setInterval(rotateBackground, 15000);
 
-        const existingSession = getSession();
-        if (existingSession) {
-            window.location.href = "./index.html";
-        }
+        (async () => {
+            const existingSession = getSession();
+            if (!existingSession) {
+                return;
+            }
+            const live = await verifyServerSession();
+            if (live) {
+                window.location.href = "./index.html";
+            }
+        })();
 
         document.getElementById("btn-login").addEventListener("click", async () => {
             const username = document.getElementById("login-username").value.trim();

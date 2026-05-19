@@ -28,7 +28,7 @@ class UserManagementController extends Controller
         $validated = $request->validate([
             'username' => ['required', 'string', 'max:255', 'unique:users,username'],
             'nama' => ['required', 'string', 'max:255'],
-            'password' => ['required', 'string', 'min:4'],
+            'password' => ['required', 'string', 'min:8'],
             'role' => ['required', Rule::in(['admin', 'kasir', 'wali'])],
             'studentUid' => ['nullable', 'string', 'max:255'],
         ]);
@@ -52,14 +52,15 @@ class UserManagementController extends Controller
             'name' => $validated['nama'],
             'email' => $this->syntheticEmail($validated['username']),
             'password' => $validated['password'],
-            'role' => $validated['role'],
             'student_uid' => $validated['role'] === 'wali' ? $validated['studentUid'] : null,
         ]);
+
+        $user->syncRoles([$validated['role']]);
 
         return response()->json([
             'ok' => true,
             'message' => 'User berhasil dibuat.',
-            'data' => $this->toListItem($user),
+            'data' => $this->toListItem($user->fresh()),
         ]);
     }
 
@@ -73,12 +74,12 @@ class UserManagementController extends Controller
                 Rule::unique('users', 'username')->ignore($user->id),
             ],
             'nama' => ['sometimes', 'string', 'max:255'],
-            'password' => ['nullable', 'string', 'min:4'],
+            'password' => ['nullable', 'string', 'min:8'],
             'role' => ['sometimes', Rule::in(['admin', 'kasir', 'wali'])],
             'studentUid' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $nextRole = $validated['role'] ?? $user->role;
+        $nextRole = $validated['role'] ?? $user->primaryRole();
 
         $nextStudentUid = null;
         if ($nextRole === 'wali') {
@@ -101,8 +102,8 @@ class UserManagementController extends Controller
             ], 422);
         }
 
-        if ($user->role === 'admin' && $nextRole !== 'admin') {
-            $remainingAdmins = User::query()->where('role', 'admin')->where('id', '!=', $user->id)->count();
+        if ($user->hasRole('admin') && $nextRole !== 'admin') {
+            $remainingAdmins = User::query()->role('admin')->where('id', '!=', $user->id)->count();
             if ($remainingAdmins < 1) {
                 return response()->json([
                     'ok' => false,
@@ -124,10 +125,13 @@ class UserManagementController extends Controller
             $user->password = $validated['password'];
         }
 
-        $user->role = $nextRole;
-        $user->student_uid = $nextStudentUid;
+        $user->student_uid = $nextRole === 'wali' ? $nextStudentUid : null;
 
         $user->save();
+
+        if (array_key_exists('role', $validated)) {
+            $user->syncRoles([$nextRole]);
+        }
 
         return response()->json([
             'ok' => true,
@@ -138,8 +142,8 @@ class UserManagementController extends Controller
 
     public function destroy(User $user): JsonResponse
     {
-        if ($user->role === 'admin') {
-            $adminCount = User::query()->where('role', 'admin')->count();
+        if ($user->hasRole('admin')) {
+            $adminCount = User::query()->role('admin')->count();
             if ($adminCount <= 1) {
                 return response()->json([
                     'ok' => false,
@@ -160,7 +164,7 @@ class UserManagementController extends Controller
     {
         $safe = strtolower(preg_replace('/[^a-z0-9._-]+/i', '-', trim($username)));
 
-        return ($safe ?: 'user') . '@users.kantin.local';
+        return ($safe ?: 'user').'@users.kantin.local';
     }
 
     /** @return array{id: int, username: string, nama: string, role: string, studentUid: string} */
@@ -170,7 +174,7 @@ class UserManagementController extends Controller
             'id' => $user->id,
             'username' => $user->username,
             'nama' => $user->name,
-            'role' => $user->role,
+            'role' => $user->primaryRole(),
             'studentUid' => $user->student_uid ?? '',
         ];
     }

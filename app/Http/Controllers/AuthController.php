@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\AuthenticateKantinApi;
 use App\Models\User;
+use App\Support\KantinApiToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,13 +32,15 @@ class AuthController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        $apiToken = KantinApiToken::issueForUser($user);
 
         return response()->json([
             'ok' => true,
+            'apiToken' => $apiToken,
             'session' => [
                 'username' => $user->username,
                 'nama' => $user->name,
-                'role' => $user->role,
+                'role' => $user->primaryRole(),
                 'studentUid' => $user->student_uid ?? '',
                 'loginAt' => now()->toIso8601String(),
             ],
@@ -45,6 +49,8 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        KantinApiToken::revoke($request->header('X-Kantin-Token'));
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -52,6 +58,38 @@ class AuthController extends Controller
         return response()->json([
             'ok' => true,
             'message' => 'Sesi berakhir.',
+        ]);
+    }
+
+    public function session(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            $user = AuthenticateKantinApi::userFromApiToken($request);
+            if ($user instanceof User) {
+                Auth::login($user);
+            }
+        }
+
+        if (! $user instanceof User) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Silakan login ulang.',
+            ], 401);
+        }
+
+        $apiToken = KantinApiToken::issueForUser($user);
+
+        return response()->json([
+            'ok' => true,
+            'apiToken' => $apiToken,
+            'session' => [
+                'username' => $user->username,
+                'nama' => $user->name,
+                'role' => $user->primaryRole(),
+                'studentUid' => $user->student_uid ?? '',
+                'loginAt' => now()->toIso8601String(),
+            ],
         ]);
     }
 }

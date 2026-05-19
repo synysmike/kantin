@@ -18,6 +18,7 @@
                     <table class="table table-hover align-middle">
                         <thead>
                             <tr>
+                                <th>Kode transaksi</th>
                                 <th>Tanggal</th>
                                 <th>UID</th>
                                 <th>Nama siswa</th>
@@ -74,6 +75,7 @@
 
     <script src="./auth.js"></script>
     <script src="./header.js"></script>
+    <script src="/topup-struk.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         const session = requireModuleAccess("topupVerifikasi");
@@ -120,10 +122,11 @@
         function renderTable() {
             const body = document.getElementById("verify-table");
             if (!pendingRows.length) {
-                body.innerHTML = `<tr><td colspan="7" class="text-center text-secondary">Tidak ada permohonan menunggu verifikasi.</td></tr>`;
+                body.innerHTML = `<tr><td colspan="8" class="text-center text-secondary">Tidak ada permohonan menunggu verifikasi.</td></tr>`;
                 return;
             }
             body.innerHTML = pendingRows.map((row) => `<tr>
+                <td><code class="small">${row.kodeTransaksi || "-"}</code></td>
                 <td>${row.tanggalTransaksi || "-"}</td>
                 <td>${row.uid}</td>
                 <td>${row.namaSiswa || "-"}</td>
@@ -148,7 +151,7 @@
             }
             selectedId = id;
             document.getElementById("verify-summary").innerHTML =
-                `<strong>${item.uid}</strong> — ${item.namaSiswa || "-"} · ${formatRupiah(item.nominal)} · ${item.channelPembayaran || "-"}`;
+                `<code>${item.kodeTransaksi || "-"}</code><br><strong>${item.uid}</strong> — ${item.namaSiswa || "-"} · ${formatRupiah(item.nominal)} · ${item.channelPembayaran || "-"}`;
             document.getElementById("verify-approve").checked = true;
             document.getElementById("verify-verifier").value = session?.nama || "";
             document.getElementById("verify-notes").value = item.catatanKeamanan || "";
@@ -181,8 +184,12 @@
                 return;
             }
             verifyModal.hide();
+            const approvedRow = body.status === "Disetujui" ? result.data : null;
             selectedId = null;
             await loadPending();
+            if (approvedRow && typeof printTopupStruk === "function") {
+                printTopupStruk(approvedRow);
+            }
         });
 
         loadPending().catch((e) => alert(e.message || "Gagal memuat data."));

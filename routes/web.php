@@ -2,10 +2,14 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BookkeepingController;
+use App\Http\Controllers\FinanceController;
+use App\Http\Controllers\ProductCategoryController;
+use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SaleTransactionController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\TopupTransactionController;
 use App\Http\Controllers\UserManagementController;
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -16,6 +20,7 @@ Route::get('/auth.js', fn () => response()->file(base_path('auth.js')));
 Route::get('/app.js', fn () => response()->file(base_path('app.js')));
 Route::get('/header.js', fn () => response()->file(base_path('header.js')));
 Route::get('/header.css', fn () => response()->file(base_path('header.css')));
+Route::get('/topup-struk.js', fn () => response()->file(base_path('topup-struk.js')));
 
 Route::view('/login', 'login');
 Route::view('/index', 'index');
@@ -25,10 +30,12 @@ Route::view('/topup', 'topup');
 Route::view('/topup-verifikasi', 'topup-verifikasi');
 Route::view('/pos', 'pos');
 Route::view('/produk', 'produk');
+Route::view('/kategori', 'kategori');
 Route::view('/pembukuan', 'pembukuan');
+Route::view('/keuangan', 'keuangan');
 Route::view('/log', 'log');
-Route::view('/tahun', 'tahun');
 Route::view('/biodata', 'biodata');
+Route::view('/riwayat-belanja', 'riwayat-belanja');
 
 Route::redirect('/login.html', '/login');
 Route::redirect('/index.html', '/index');
@@ -38,39 +45,101 @@ Route::redirect('/topup.html', '/topup');
 Route::redirect('/topup-verifikasi.html', '/topup-verifikasi');
 Route::redirect('/pos.html', '/pos');
 Route::redirect('/produk.html', '/produk');
+Route::redirect('/kategori.html', '/kategori');
 Route::redirect('/pembukuan.html', '/pembukuan');
+Route::redirect('/keuangan.html', '/keuangan');
 Route::redirect('/log.html', '/log');
-Route::redirect('/tahun.html', '/tahun');
+Route::redirect('/tahun.html', '/pembukuan');
+Route::redirect('/tahun', '/pembukuan');
 Route::redirect('/biodata.html', '/biodata');
+Route::redirect('/riwayat-belanja.html', '/riwayat-belanja');
 
 Route::post('/api/login', [AuthController::class, 'login'])
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
+    ->withoutMiddleware([VerifyCsrfToken::class]);
 
-Route::post('/api/logout', [AuthController::class, 'logout'])
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
+Route::middleware(['kantin.auth'])->group(function () {
+    Route::post('/api/logout', [AuthController::class, 'logout'])
+        ->withoutMiddleware([VerifyCsrfToken::class]);
 
-Route::withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
-    ->group(function () {
-        Route::get('/api/students', [StudentController::class, 'index']);
-        Route::get('/api/students/template', [StudentController::class, 'downloadTemplate']);
-        Route::post('/api/students/import', [StudentController::class, 'import']);
-        Route::post('/api/students', [StudentController::class, 'store']);
-        Route::put('/api/students/{uid}', [StudentController::class, 'update']);
-        Route::delete('/api/students/{uid}', [StudentController::class, 'destroy']);
+    Route::get('/api/session', [AuthController::class, 'session'])
+        ->withoutMiddleware([VerifyCsrfToken::class]);
 
-        Route::get('/api/manage-users', [UserManagementController::class, 'index']);
-        Route::post('/api/manage-users', [UserManagementController::class, 'store']);
-        Route::put('/api/manage-users/{user}', [UserManagementController::class, 'update']);
-        Route::delete('/api/manage-users/{user}', [UserManagementController::class, 'destroy']);
+    Route::withoutMiddleware([VerifyCsrfToken::class])->group(function () {
+        Route::middleware(['permission:students.read'])->group(function () {
+            Route::get('/api/students', [StudentController::class, 'index']);
+            Route::get('/api/students/by-uid/{uid}', [StudentController::class, 'showByUid']);
+        });
 
-        Route::get('/api/pembukuan/years', [BookkeepingController::class, 'years']);
-        Route::get('/api/pembukuan/summary', [BookkeepingController::class, 'summary']);
-        Route::post('/api/sale-transactions', [SaleTransactionController::class, 'store']);
+        Route::middleware(['permission:students.manage'])->group(function () {
+            Route::get('/api/students/template', [StudentController::class, 'downloadTemplate']);
+            Route::post('/api/students/import', [StudentController::class, 'import']);
+            Route::post('/api/students', [StudentController::class, 'store']);
+            Route::delete('/api/students/{uid}', [StudentController::class, 'destroy']);
+        });
 
-        Route::get('/api/topup-transactions', [TopupTransactionController::class, 'index']);
-        Route::post('/api/topup-transactions', [TopupTransactionController::class, 'store']);
-        Route::put('/api/topup-transactions/{topupTransaction}', [TopupTransactionController::class, 'update']);
-        Route::delete('/api/topup-transactions/{topupTransaction}', [TopupTransactionController::class, 'destroy']);
-        Route::post('/api/topup-transactions/dump', [TopupTransactionController::class, 'dump']);
-        Route::post('/api/topup-transactions/{topupTransaction}/verify', [TopupTransactionController::class, 'verify']);
+        Route::middleware(['permission:students.manage|students.biodata'])->group(function () {
+            Route::put('/api/students/{uid}', [StudentController::class, 'update']);
+        });
+
+        Route::middleware(['permission:users.manage'])->group(function () {
+            Route::get('/api/manage-users', [UserManagementController::class, 'index']);
+            Route::post('/api/manage-users', [UserManagementController::class, 'store']);
+            Route::put('/api/manage-users/{user}', [UserManagementController::class, 'update']);
+            Route::delete('/api/manage-users/{user}', [UserManagementController::class, 'destroy']);
+        });
+
+        Route::middleware(['permission:pembukuan.read'])->group(function () {
+            Route::get('/api/pembukuan/years', [BookkeepingController::class, 'years']);
+            Route::get('/api/pembukuan/summary', [BookkeepingController::class, 'summary']);
+        });
+
+        Route::middleware(['permission:finance.read'])->group(function () {
+            Route::get('/api/finance-entries', [FinanceController::class, 'index']);
+        });
+        Route::middleware(['permission:finance.manage'])->group(function () {
+            Route::post('/api/finance-entries', [FinanceController::class, 'store']);
+        });
+        Route::middleware(['permission:finance.verify'])->group(function () {
+            Route::post('/api/finance-entries/{financeEntry}/verify', [FinanceController::class, 'verify']);
+            Route::get('/api/finance-entries/{financeEntry}/bukti', [FinanceController::class, 'downloadBukti']);
+        });
+
+        Route::middleware(['permission:sales.read'])->group(function () {
+            Route::get('/api/sale-transactions', [SaleTransactionController::class, 'index']);
+        });
+        Route::middleware(['permission:pos.checkout'])->group(function () {
+            Route::post('/api/sale-transactions', [SaleTransactionController::class, 'store']);
+        });
+
+        Route::middleware(['permission:products.manage'])->group(function () {
+            Route::get('/api/products', [ProductController::class, 'index']);
+            Route::post('/api/products', [ProductController::class, 'store']);
+            Route::put('/api/products/{product}', [ProductController::class, 'update']);
+            Route::delete('/api/products/{product}', [ProductController::class, 'destroy']);
+        });
+
+        Route::middleware(['permission:categories.manage'])->group(function () {
+            Route::get('/api/product-categories', [ProductCategoryController::class, 'index']);
+            Route::post('/api/product-categories', [ProductCategoryController::class, 'store']);
+            Route::put('/api/product-categories/{productCategory}', [ProductCategoryController::class, 'update']);
+            Route::delete('/api/product-categories/{productCategory}', [ProductCategoryController::class, 'destroy']);
+        });
+
+        Route::middleware(['permission:topup.read'])->group(function () {
+            Route::get('/api/topup-transactions', [TopupTransactionController::class, 'index']);
+        });
+        Route::middleware(['permission:topup.create'])->group(function () {
+            Route::post('/api/topup-transactions', [TopupTransactionController::class, 'store']);
+        });
+        Route::middleware(['permission:topup.manage'])->group(function () {
+            Route::put('/api/topup-transactions/{topupTransaction}', [TopupTransactionController::class, 'update']);
+            Route::delete('/api/topup-transactions/{topupTransaction}', [TopupTransactionController::class, 'destroy']);
+        });
+        Route::middleware(['permission:topup.verify'])->group(function () {
+            Route::post('/api/topup-transactions/{topupTransaction}/verify', [TopupTransactionController::class, 'verify']);
+        });
+        Route::middleware(['permission:topup.dump'])->group(function () {
+            Route::post('/api/topup-transactions/dump', [TopupTransactionController::class, 'dump']);
+        });
     });
+});
