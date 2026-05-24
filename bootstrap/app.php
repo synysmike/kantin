@@ -46,9 +46,14 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (AuthorizationException $e, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
+                $message = $e->getMessage() ?: '';
+                if ($message === '' || stripos($message, 'permission') !== false || stripos($message, 'does not have') !== false) {
+                    $message = 'Akses ditolak. Pastikan akun Anda memiliki izin yang sesuai, lalu login ulang.';
+                }
+
                 return response()->json([
                     'ok' => false,
-                    'message' => $e->getMessage() ?: 'Akses ditolak.',
+                    'message' => $message,
                 ], 403);
             }
         });

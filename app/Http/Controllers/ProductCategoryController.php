@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -54,6 +55,8 @@ class ProductCategoryController extends Controller
             'aktif' => (bool) ($v['aktif'] ?? true),
         ]);
 
+        ActivityLogger::info('category.create', "Kategori baru: {$cat->nama}", ['categoryId' => $cat->id], $request);
+
         return response()->json([
             'ok' => true,
             'message' => 'Kategori berhasil disimpan.',
@@ -88,6 +91,10 @@ class ProductCategoryController extends Controller
         $productCategory->aktif = (bool) ($v['aktif'] ?? $productCategory->aktif);
         $productCategory->save();
 
+        ActivityLogger::info('category.update', "Ubah kategori: {$productCategory->nama}", [
+            'categoryId' => $productCategory->id,
+        ], $request);
+
         return response()->json([
             'ok' => true,
             'message' => 'Kategori diperbarui.',
@@ -106,7 +113,10 @@ class ProductCategoryController extends Controller
             ], 422);
         }
 
+        $nama = $productCategory->nama;
         $productCategory->delete();
+
+        ActivityLogger::info('category.delete', "Hapus kategori: {$nama}");
 
         return response()->json([
             'ok' => true,

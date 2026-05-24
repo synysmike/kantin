@@ -14,7 +14,7 @@ Legenda integrasi backend:
 
 | File | Rute Laravel | Blade (`resources/views/`) | Catatan singkat |
 |------|--------------|---------------------------|-----------------|
-| `login.html` | `/`, `/login` | `login.blade.php` | Login → **API** (`POST /api/login`), sesi di `localStorage` |
+| `login` | `/`, `/login` | `login.blade.php` | Login → **API** (`POST /api/login`), sesi di `localStorage` |
 | `index.html` | `/index` | `index.blade.php` | Dashboard menu modul |
 | `siswa.html` | `/siswa` | `siswa.blade.php` | Kartu siswa |
 | `users.html` | `/users` | `users.blade.php` | Kelola user |
@@ -28,7 +28,7 @@ Legenda integrasi backend:
 | `topup-verifikasi.html` | `/topup-verifikasi` | `topup-verifikasi.blade.php` | Verifikasi top up (jika dipakai) |
 | `biodata.html` | `/biodata` | `biodata.blade.php` | Edit biodata (wali) |
 
-Redirect: `/*.html` → path tanpa `.html`; `/tahun` dan `/tahun.html` → `/pembukuan` (lihat `routes/web.php`).
+Tautan UI memakai path tanpa `.html` (mis. `/login`, `/index`). Redirect lama `/*.html` tetap ada di `routes/web.php`; `/tahun` → `/pembukuan`.
 
 ---
 
@@ -69,7 +69,7 @@ Centang kolom yang sudah selesai (`[x]`) / belum (`[ ]`).
 
 | Item | Status | Keterangan |
 |------|--------|------------|
-| View Blade per halaman (`*.blade.php` memuat `*.html`) | [x] | Isi tetap di file `.html` root |
+| View Blade per halaman (`resources/views/*.blade.php`) | [x] | File `.html` di root sudah dihapus; isi di Blade |
 | `welcome.blade.php` | [ ] opsional | Default Laravel; landing utama memakai `/` → login |
 
 ---
@@ -94,7 +94,7 @@ Detail request/response: lihat [`Readme.md`](Readme.md).
 
 _(Tambah baris di sini jika ada modul baru tanpa pasangan `.html`.)_
 
-- Saat ini semua modul utama punya pasangan `.html` di root.
+- Semua modul utama punya view di `resources/views/`.
 
 ---
 

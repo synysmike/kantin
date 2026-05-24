@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Student;
 use App\Models\TopupTransaction;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use App\Support\TransactionCodeGenerator;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -18,9 +19,29 @@ use Illuminate\Validation\ValidationException;
 
 class TopupTransactionController extends Controller
 {
+    /** Kolom daftar — tanpa bukti_transaksi (JSON besar) agar sort/filter tidak memicu OOM MySQL. */
+    private const INDEX_COLUMNS = [
+        'id',
+        'kode_transaksi',
+        'student_uid',
+        'student_name',
+        'nominal',
+        'tanggal_transaksi',
+        'status',
+        'channel_pembayaran',
+        'petugas_verifikator',
+        'kode_referensi',
+        'catatan_keamanan',
+        'created_at',
+        'updated_at',
+    ];
+
     public function index(Request $request): JsonResponse
     {
-        $query = TopupTransaction::query()->orderByDesc('id');
+        $query = TopupTransaction::query()
+            ->select(self::INDEX_COLUMNS)
+            ->orderByDesc('tanggal_transaksi')
+            ->orderByDesc('id');
 
         if ($request->filled('uid')) {
             $query->where('student_uid', $request->query('uid'));
@@ -32,7 +53,18 @@ class TopupTransactionController extends Controller
 
         return response()->json([
             'ok' => true,
-            'data' => $query->get()->map(fn (TopupTransaction $t) => $this->toApiRow($t)),
+            'data' => $query->get()->map(fn (TopupTransaction $t) => $this->toApiRow($t, includeBukti: false)),
+        ]);
+    }
+
+    public function show(Request $request, TopupTransaction $topupTransaction): JsonResponse
+    {
+        $user = $this->requireAuthenticatedUser();
+        $this->assertCanReadTopup($user, $topupTransaction);
+
+        return response()->json([
+            'ok' => true,
+            'data' => $this->toApiRow($topupTransaction, includeBukti: true),
         ]);
     }
 
@@ -89,10 +121,18 @@ class TopupTransactionController extends Controller
             ], 422);
         }
 
+        $fresh = $topup->fresh();
+        ActivityLogger::info(
+            'topup.create',
+            "Permohonan top up {$fresh->kode_transaksi} UID {$fresh->student_uid} Rp ".number_format((int) $fresh->nominal, 0, ',', '.'),
+            ['topupId' => $fresh->id, 'uid' => $fresh->student_uid, 'nominal' => (int) $fresh->nominal],
+            $request
+        );
+
         return response()->json([
             'ok' => true,
             'message' => 'Permohonan top up tersimpan (menunggu verifikasi admin).',
-            'data' => $this->toApiRow($topup->fresh()),
+            'data' => $this->toApiRow($fresh),
         ]);
     }
 
@@ -195,10 +235,18 @@ class TopupTransactionController extends Controller
             ], 422);
         }
 
+        $fresh = $topupTransaction->fresh();
+        ActivityLogger::info(
+            'topup.update',
+            "Ubah top up #{$fresh->id} ({$fresh->kode_transaksi}) status {$fresh->status}",
+            ['topupId' => $fresh->id, 'uid' => $fresh->student_uid],
+            $request
+        );
+
         return response()->json([
             'ok' => true,
             'message' => 'Transaksi top up diperbarui.',
-            'data' => $this->toApiRow($topupTransaction->fresh()),
+            'data' => $this->toApiRow($fresh),
         ]);
     }
 
@@ -258,12 +306,21 @@ class TopupTransactionController extends Controller
             ], 422);
         }
 
+        $fresh = $topupTransaction->fresh();
+        ActivityLogger::info(
+            'topup.verify',
+            "Verifikasi top up {$fresh->kode_transaksi}: {$newStatus}",
+            ['topupId' => $fresh->id, 'status' => $newStatus, 'uid' => $fresh->student_uid],
+            $request,
+            $user
+        );
+
         return response()->json([
             'ok' => true,
             'message' => $newStatus === TopupTransaction::STATUS_SETUJUI
                 ? 'Top up disetujui dan saldo siswa ditambahkan.'
                 : 'Permohonan top up ditolak.',
-            'data' => $this->toApiRow($topupTransaction->fresh()),
+            'data' => $this->toApiRow($fresh),
         ]);
     }
 
@@ -305,6 +362,13 @@ class TopupTransactionController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+
+        ActivityLogger::info(
+            'topup.delete',
+            "Hapus top up #{$topupTransaction->id} ({$topupTransaction->kode_transaksi})",
+            ['topupId' => $topupTransaction->id, 'uid' => $topupTransaction->student_uid],
+            request()
+        );
 
         return response()->json([
             'ok' => true,
@@ -383,6 +447,14 @@ class TopupTransactionController extends Controller
             }
         }
 
+        ActivityLogger::info(
+            'topup.dump',
+            "Dump dummy top up: {$inserted} entri",
+            ['inserted' => $inserted],
+            $request,
+            $user
+        );
+
         return response()->json([
             'ok' => true,
             'data' => [
@@ -403,6 +475,16 @@ class TopupTransactionController extends Controller
         }
 
         return $user;
+    }
+
+    private function assertCanReadTopup(User $user, TopupTransaction $topupTransaction): void
+    {
+        if ($user->hasRole('wali') && $topupTransaction->student_uid !== $user->student_uid) {
+            throw new HttpResponseException(response()->json([
+                'ok' => false,
+                'message' => 'Akses ditolak.',
+            ], 403));
+        }
     }
 
     private function assertWaliOwnsUid(User $user, string $studentUid): void
@@ -542,9 +624,12 @@ class TopupTransactionController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function toApiRow(TopupTransaction $t): array
+    /**
+     * @return array<string, mixed>
+     */
+    private function toApiRow(TopupTransaction $t, bool $includeBukti = true): array
     {
-        return [
+        $row = [
             'id' => $t->id,
             'kodeTransaksi' => $t->kode_transaksi ?? '',
             'uid' => $t->student_uid,
@@ -555,9 +640,12 @@ class TopupTransactionController extends Controller
             'channelPembayaran' => $t->channel_pembayaran,
             'petugasVerifikator' => $t->petugas_verifikator,
             'kodeReferensi' => $t->kode_referensi,
-            'buktiTransaksi' => $t->bukti_transaksi,
             'catatanKeamanan' => $t->catatan_keamanan,
             'createdAt' => $t->created_at?->toIso8601String(),
         ];
+
+        $row['buktiTransaksi'] = $includeBukti ? $t->bukti_transaksi : null;
+
+        return $row;
     }
 }

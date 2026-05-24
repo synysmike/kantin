@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\SystemResetController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BookkeepingController;
 use App\Http\Controllers\FinanceController;
@@ -16,11 +18,12 @@ Route::get('/', function () {
     return view('login');
 });
 
-Route::get('/auth.js', fn () => response()->file(base_path('auth.js')));
-Route::get('/app.js', fn () => response()->file(base_path('app.js')));
-Route::get('/header.js', fn () => response()->file(base_path('header.js')));
-Route::get('/header.css', fn () => response()->file(base_path('header.css')));
-Route::get('/topup-struk.js', fn () => response()->file(base_path('topup-struk.js')));
+Route::get('/auth.js', fn () => response()->file(base_path('auth.js'), ['Content-Type' => 'application/javascript; charset=UTF-8']));
+Route::get('/app.js', fn () => response()->file(base_path('app.js'), ['Content-Type' => 'application/javascript; charset=UTF-8']));
+Route::get('/header.js', fn () => response()->file(base_path('header.js'), ['Content-Type' => 'application/javascript; charset=UTF-8']));
+Route::get('/header.css', fn () => response()->file(base_path('header.css'), ['Content-Type' => 'text/css; charset=UTF-8']));
+Route::get('/topup-struk.js', fn () => response()->file(base_path('topup-struk.js'), ['Content-Type' => 'application/javascript; charset=UTF-8']));
+Route::get('/pos-struk.js', fn () => response()->file(base_path('pos-struk.js'), ['Content-Type' => 'application/javascript; charset=UTF-8']));
 
 Route::view('/login', 'login');
 Route::view('/index', 'index');
@@ -34,6 +37,7 @@ Route::view('/kategori', 'kategori');
 Route::view('/pembukuan', 'pembukuan');
 Route::view('/keuangan', 'keuangan');
 Route::view('/log', 'log');
+Route::view('/reset-sistem', 'reset-sistem');
 Route::view('/biodata', 'biodata');
 Route::view('/riwayat-belanja', 'riwayat-belanja');
 
@@ -49,6 +53,7 @@ Route::redirect('/kategori.html', '/kategori');
 Route::redirect('/pembukuan.html', '/pembukuan');
 Route::redirect('/keuangan.html', '/keuangan');
 Route::redirect('/log.html', '/log');
+Route::redirect('/reset-sistem.html', '/reset-sistem');
 Route::redirect('/tahun.html', '/pembukuan');
 Route::redirect('/tahun', '/pembukuan');
 Route::redirect('/biodata.html', '/biodata');
@@ -95,6 +100,7 @@ Route::middleware(['kantin.auth'])->group(function () {
 
         Route::middleware(['permission:finance.read'])->group(function () {
             Route::get('/api/finance-entries', [FinanceController::class, 'index']);
+            Route::get('/api/finance-entries/{financeEntry}', [FinanceController::class, 'show']);
         });
         Route::middleware(['permission:finance.manage'])->group(function () {
             Route::post('/api/finance-entries', [FinanceController::class, 'store']);
@@ -104,8 +110,9 @@ Route::middleware(['kantin.auth'])->group(function () {
             Route::get('/api/finance-entries/{financeEntry}/bukti', [FinanceController::class, 'downloadBukti']);
         });
 
-        Route::middleware(['permission:sales.read'])->group(function () {
+        Route::middleware(['role_or_permission:admin|kasir|wali|sales.read'])->group(function () {
             Route::get('/api/sale-transactions', [SaleTransactionController::class, 'index']);
+            Route::get('/api/sale-transactions/{saleTransaction}', [SaleTransactionController::class, 'show']);
         });
         Route::middleware(['permission:pos.checkout'])->group(function () {
             Route::post('/api/sale-transactions', [SaleTransactionController::class, 'store']);
@@ -127,6 +134,7 @@ Route::middleware(['kantin.auth'])->group(function () {
 
         Route::middleware(['permission:topup.read'])->group(function () {
             Route::get('/api/topup-transactions', [TopupTransactionController::class, 'index']);
+            Route::get('/api/topup-transactions/{topupTransaction}', [TopupTransactionController::class, 'show']);
         });
         Route::middleware(['permission:topup.create'])->group(function () {
             Route::post('/api/topup-transactions', [TopupTransactionController::class, 'store']);
@@ -140,6 +148,20 @@ Route::middleware(['kantin.auth'])->group(function () {
         });
         Route::middleware(['permission:topup.dump'])->group(function () {
             Route::post('/api/topup-transactions/dump', [TopupTransactionController::class, 'dump']);
+        });
+
+        Route::middleware(['role_or_permission:admin|logs.read'])->group(function () {
+            Route::get('/api/activity-logs', [ActivityLogController::class, 'index']);
+        });
+        Route::middleware(['role_or_permission:admin|logs.clear'])->group(function () {
+            Route::delete('/api/activity-logs', [ActivityLogController::class, 'destroy']);
+        });
+
+        Route::middleware(['role_or_permission:admin|system.reset.read'])->group(function () {
+            Route::get('/api/system-reset/preview', [SystemResetController::class, 'preview']);
+        });
+        Route::middleware(['role_or_permission:admin|system.reset.execute'])->group(function () {
+            Route::post('/api/system-reset', [SystemResetController::class, 'execute']);
         });
     });
 });

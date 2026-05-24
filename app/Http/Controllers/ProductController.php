@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +37,7 @@ class ProductController extends Controller
 
         $v = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
+            'sku' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9\-_.]+$/'],
             'harga' => ['required', 'integer', 'min:1'],
             'hargaBeli' => ['required', 'integer', 'min:0'],
             'categoryId' => ['required', 'integer', 'exists:product_categories,id'],
@@ -55,6 +57,19 @@ class ProductController extends Controller
         }
 
         $nama = trim($v['nama']);
+        $sku = $this->normalizeSku($v['sku']);
+        if ($sku === '') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'SKU / kode barcode wajib diisi.',
+            ], 422);
+        }
+        if ($this->skuTaken($sku)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'SKU sudah dipakai produk lain.',
+            ], 422);
+        }
         if (Product::query()->whereRaw('LOWER(nama) = ?', [Str::lower($nama)])->exists()) {
             return response()->json([
                 'ok' => false,
@@ -71,6 +86,7 @@ class ProductController extends Controller
         $product = Product::query()->create([
             'id' => $id,
             'nama' => $nama,
+            'sku' => $sku,
             'harga' => (int) $v['harga'],
             'harga_beli' => (int) $v['hargaBeli'],
             'product_category_id' => $category->id,
@@ -86,6 +102,10 @@ class ProductController extends Controller
 
         $product->load(['category', 'financeEntry:id,kode_referensi,sumber_dana']);
 
+        ActivityLogger::info('product.create', "Produk baru: {$product->nama} ({$product->id})", [
+            'productId' => $product->id,
+        ], $request);
+
         return response()->json([
             'ok' => true,
             'message' => 'Produk berhasil disimpan.',
@@ -99,6 +119,7 @@ class ProductController extends Controller
 
         $v = $request->validate([
             'nama' => ['required', 'string', 'max:255'],
+            'sku' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9\-_.]+$/'],
             'harga' => ['required', 'integer', 'min:1'],
             'hargaBeli' => ['required', 'integer', 'min:0'],
             'categoryId' => ['required', 'integer', 'exists:product_categories,id'],
@@ -118,6 +139,19 @@ class ProductController extends Controller
         }
 
         $nama = trim($v['nama']);
+        $sku = $this->normalizeSku($v['sku']);
+        if ($sku === '') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'SKU / kode barcode wajib diisi.',
+            ], 422);
+        }
+        if ($this->skuTaken($sku, $product->id)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'SKU sudah dipakai produk lain.',
+            ], 422);
+        }
         $dup = Product::query()
             ->where('id', '!=', $product->id)
             ->whereRaw('LOWER(nama) = ?', [Str::lower($nama)])
@@ -134,6 +168,7 @@ class ProductController extends Controller
             : null;
 
         $product->nama = $nama;
+        $product->sku = $sku;
         $product->harga = (int) $v['harga'];
         $product->harga_beli = (int) $v['hargaBeli'];
         $product->product_category_id = $category->id;
@@ -151,6 +186,10 @@ class ProductController extends Controller
 
         $product->load(['category', 'financeEntry:id,kode_referensi,sumber_dana']);
 
+        ActivityLogger::info('product.update', "Ubah produk: {$product->nama} ({$product->id})", [
+            'productId' => $product->id,
+        ], $request);
+
         return response()->json([
             'ok' => true,
             'message' => 'Produk berhasil diperbarui.',
@@ -161,7 +200,11 @@ class ProductController extends Controller
     public function destroy(Product $product): JsonResponse
     {
         $this->requireKasirOrAdmin();
+        $nama = $product->nama;
+        $id = $product->id;
         $product->delete();
+
+        ActivityLogger::info('product.delete', "Hapus produk: {$nama} ({$id})", ['productId' => $id]);
 
         return response()->json([
             'ok' => true,
@@ -188,6 +231,21 @@ class ProductController extends Controller
         return $user;
     }
 
+    private function normalizeSku(string $sku): string
+    {
+        return trim($sku);
+    }
+
+    private function skuTaken(string $sku, ?string $exceptProductId = null): bool
+    {
+        $q = Product::query()->where('sku', $sku);
+        if ($exceptProductId !== null && $exceptProductId !== '') {
+            $q->where('id', '!=', $exceptProductId);
+        }
+
+        return $q->exists();
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -198,6 +256,7 @@ class ProductController extends Controller
         return [
             'id' => $p->id,
             'nama' => $p->nama,
+            'sku' => $p->sku ?? '',
             'harga' => (int) $p->harga,
             'hargaBeli' => (int) $p->harga_beli,
             'categoryId' => $p->product_category_id,

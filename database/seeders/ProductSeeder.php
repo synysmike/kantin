@@ -17,6 +17,7 @@ class ProductSeeder extends Seeder
         $rows = [
             [
                 'id' => 'PRD-001',
+                'sku' => '8990000000001',
                 'nama' => 'Nasi Goreng',
                 'harga' => 15000,
                 'harga_beli' => 11000,
@@ -29,6 +30,7 @@ class ProductSeeder extends Seeder
             ],
             [
                 'id' => 'PRD-002',
+                'sku' => '8990000000002',
                 'nama' => 'Es Teh Manis',
                 'harga' => 5000,
                 'harga_beli' => 3200,
@@ -41,6 +43,7 @@ class ProductSeeder extends Seeder
             ],
             [
                 'id' => 'PRD-003',
+                'sku' => '8990000000003',
                 'nama' => 'Gorengan',
                 'harga' => 2000,
                 'harga_beli' => 1200,
@@ -53,6 +56,7 @@ class ProductSeeder extends Seeder
             ],
             [
                 'id' => 'PRD-004',
+                'sku' => '8990000000004',
                 'nama' => 'Ayam Bakar',
                 'harga' => 20000,
                 'harga_beli' => 15000,
@@ -69,7 +73,7 @@ class ProductSeeder extends Seeder
             $namaKat = $row['kategori_nama'];
             unset($row['kategori_nama']);
             $row['product_category_id'] = $catId($namaKat);
-            Product::query()->firstOrCreate(
+            Product::query()->updateOrCreate(
                 ['id' => $row['id']],
                 [
                     ...$row,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\AuthenticateKantinApi;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use App\Support\KantinApiToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +25,13 @@ class AuthController extends Controller
             ->first();
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
+            ActivityLogger::warning(
+                'auth.login_failed',
+                'Login gagal untuk username: '.$validated['username'],
+                ['username' => $validated['username']],
+                $request
+            );
+
             return response()->json([
                 'ok' => false,
                 'message' => 'Username atau password salah.',
@@ -33,6 +41,14 @@ class AuthController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
         $apiToken = KantinApiToken::issueForUser($user);
+
+        ActivityLogger::info(
+            'auth.login',
+            "Login berhasil: {$user->username} ({$user->primaryRole()})",
+            ['userId' => $user->id],
+            $request,
+            $user
+        );
 
         return response()->json([
             'ok' => true,
@@ -49,6 +65,17 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        $user = Auth::user();
+        if ($user instanceof User) {
+            ActivityLogger::info(
+                'auth.logout',
+                "Logout: {$user->username}",
+                ['userId' => $user->id],
+                $request,
+                $user
+            );
+        }
+
         KantinApiToken::revoke($request->header('X-Kantin-Token'));
 
         Auth::logout();

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Student;
 use App\Models\User;
+use App\Support\ActivityLogger;
+use App\Support\StudentDailyLimit;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,9 +42,12 @@ class StudentController extends Controller
             ], 404);
         }
 
+        $payload = $this->toPayload($student);
+        $payload = array_merge($payload, StudentDailyLimit::limitSnapshot($student));
+
         return response()->json([
             'ok' => true,
-            'data' => $this->toPayload($student),
+            'data' => $payload,
         ]);
     }
 
@@ -51,6 +56,10 @@ class StudentController extends Controller
         $validated = $this->validatePayload($request, null);
 
         $student = Student::query()->create($validated);
+
+        ActivityLogger::info('student.create', "Siswa baru UID {$student->uid} ({$student->nama})", [
+            'uid' => $student->uid,
+        ], $request);
 
         return response()->json([
             'ok' => true,
@@ -81,8 +90,21 @@ class StudentController extends Controller
         }
 
         $validated = $this->validatePayload($request, $student);
+
+        if ($user instanceof User && $user->hasRole('wali')) {
+            unset(
+                $validated['no_induk'],
+                $validated['uid'],
+                $validated['saldo'],
+                $validated['limit_harian'],
+                $validated['status_kartu']
+            );
+        }
+
         $student->fill($validated);
         $student->save();
+
+        ActivityLogger::info('student.update', "Ubah data siswa UID {$uid}", ['uid' => $uid], $request);
 
         return response()->json([
             'ok' => true,
@@ -101,7 +123,10 @@ class StudentController extends Controller
             ], 404);
         }
 
+        $nama = $student->nama;
         $student->delete();
+
+        ActivityLogger::info('student.delete', "Hapus siswa UID {$uid} ({$nama})", ['uid' => $uid]);
 
         return response()->json([
             'ok' => true,
@@ -238,6 +263,12 @@ class StudentController extends Controller
                 ];
             }
         }
+
+        ActivityLogger::info('student.import', "Impor siswa: {$created} baru, {$updated} diperbarui", [
+            'created' => $created,
+            'updated' => $updated,
+            'errors' => count($errors),
+        ], $request);
 
         return response()->json([
             'ok' => true,

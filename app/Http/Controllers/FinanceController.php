@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\FinanceEntry;
+use App\Models\Product;
+use App\Models\SaleTransaction;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,6 +39,65 @@ class FinanceController extends Controller
         return response()->json([
             'ok' => true,
             'data' => $rows,
+        ]);
+    }
+
+    public function show(FinanceEntry $financeEntry): JsonResponse
+    {
+        $this->requireAdminOrKasir();
+
+        $financeEntry->load(['createdBy:id,name,username', 'verifiedBy:id,name,username']);
+        $financeEntry->loadCount('products');
+
+        $products = Product::query()
+            ->where('finance_entry_id', $financeEntry->id)
+            ->with('category:id,nama,format_kode_faktur')
+            ->orderBy('created_at')
+            ->orderBy('nama')
+            ->get();
+
+        $productIds = $products->pluck('id')->all();
+        $qtySoldMap = $this->qtySoldMapForProducts($productIds);
+
+        $nominal = (int) $financeEntry->nominal;
+        $totalTerpakai = 0;
+        $runningSisa = $nominal;
+        $penggunaan = [];
+
+        foreach ($products as $product) {
+            $hargaBeli = (int) $product->harga_beli;
+            $stok = (int) $product->stok;
+            $qtyTerjual = (int) ($qtySoldMap[$product->id] ?? 0);
+            $qtyModal = $stok + $qtyTerjual;
+            $nominalPakai = $hargaBeli * $qtyModal;
+            $totalTerpakai += $nominalPakai;
+            $runningSisa -= $nominalPakai;
+
+            $penggunaan[] = [
+                'productId' => $product->id,
+                'nama' => $product->nama,
+                'noFaktur' => $product->no_faktur ?? '',
+                'kategori' => $product->category?->nama ?? '',
+                'tanggal' => $product->tanggal_transaksi?->toDateString()
+                    ?? $product->created_at?->toDateString()
+                    ?? '',
+                'hargaBeli' => $hargaBeli,
+                'stok' => $stok,
+                'qtyTerjual' => $qtyTerjual,
+                'qtyModal' => $qtyModal,
+                'nominalPakai' => $nominalPakai,
+                'sisaSaldo' => $runningSisa,
+            ];
+        }
+
+        return response()->json([
+            'ok' => true,
+            'data' => [
+                'entry' => $this->toApiRow($financeEntry),
+                'penggunaan' => $penggunaan,
+                'totalTerpakai' => $totalTerpakai,
+                'sisaSaldo' => $nominal - $totalTerpakai,
+            ],
         ]);
     }
 
@@ -106,6 +168,10 @@ class FinanceController extends Controller
         $entry->load(['createdBy:id,name,username', 'verifiedBy:id,name,username']);
         $entry->loadCount('products');
 
+        ActivityLogger::info('finance.create', "Pencatatan dana {$entry->kode_referensi} Rp ".number_format((int) $entry->nominal, 0, ',', '.'), [
+            'financeId' => $entry->id,
+        ], $request, $user);
+
         return response()->json([
             'ok' => true,
             'message' => 'Pencatatan dana berhasil.',
@@ -133,6 +199,10 @@ class FinanceController extends Controller
 
         $financeEntry->load(['createdBy:id,name,username', 'verifiedBy:id,name,username']);
         $financeEntry->loadCount('products');
+
+        ActivityLogger::info('finance.verify', "Verifikasi dana {$financeEntry->kode_referensi}", [
+            'financeId' => $financeEntry->id,
+        ], request(), $user);
 
         return response()->json([
             'ok' => true,
@@ -164,6 +234,38 @@ class FinanceController extends Controller
         return Storage::disk('local')->download($financeEntry->bukti_path, $downloadName, [
             'Content-Type' => $financeEntry->bukti_mime ?: 'application/octet-stream',
         ]);
+    }
+
+    /**
+     * @param  list<string>  $productIds
+     * @return array<string, int>
+     */
+    private function qtySoldMapForProducts(array $productIds): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        $map = array_fill_keys($productIds, 0);
+
+        SaleTransaction::query()
+            ->select(['items'])
+            ->orderBy('occurred_at')
+            ->chunk(200, function ($sales) use (&$map) {
+                foreach ($sales as $sale) {
+                    if (! is_array($sale->items)) {
+                        continue;
+                    }
+                    foreach ($sale->items as $item) {
+                        $productId = (string) ($item['productId'] ?? '');
+                        if ($productId !== '' && array_key_exists($productId, $map)) {
+                            $map[$productId] += max(0, (int) ($item['qty'] ?? 0));
+                        }
+                    }
+                }
+            });
+
+        return $map;
     }
 
     private function generateKodeReferensi(): string

@@ -37,6 +37,12 @@ return [
             'finance.manage',
             'finance.verify',
         ],
+        'sistem' => [
+            'logs.read',
+            'logs.clear',
+            'system.reset.read',
+            'system.reset.execute',
+        ],
     ],
 
     /**

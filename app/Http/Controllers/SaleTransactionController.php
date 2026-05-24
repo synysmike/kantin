@@ -6,6 +6,8 @@ use App\Models\Product;
 use App\Models\SaleTransaction;
 use App\Models\Student;
 use App\Models\User;
+use App\Support\ActivityLogger;
+use App\Support\StudentDailyLimit;
 use App\Support\TransactionCodeGenerator;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -92,6 +94,8 @@ class SaleTransactionController extends Controller
                     throw new \RuntimeException('Saldo tidak cukup.');
                 }
 
+                StudentDailyLimit::assertCheckoutWithinLimit($student, $total);
+
                 foreach ($counts as $productId => $qty) {
                     $products->get($productId)->decrement('stok', $qty);
                 }
@@ -115,6 +119,7 @@ class SaleTransactionController extends Controller
                 return [
                     'student' => $student->fresh(),
                     'nominal' => $total,
+                    'saleId' => $sale->id,
                     'kodeTransaksi' => $sale->kode_transaksi,
                 ];
             });
@@ -126,23 +131,138 @@ class SaleTransactionController extends Controller
         }
 
         $student = $result['student'];
+        $nominal = (int) $result['nominal'];
+        $kode = (string) ($result['kodeTransaksi'] ?? '');
+
+        ActivityLogger::info(
+            'pos.checkout',
+            "Checkout POS {$kode} · UID {$student->uid} · Rp ".number_format($nominal, 0, ',', '.'),
+            [
+                'saleId' => (int) ($result['saleId'] ?? 0),
+                'uid' => $student->uid,
+                'nominal' => $nominal,
+                'kodeTransaksi' => $kode,
+            ],
+            $request
+        );
 
         return response()->json([
             'ok' => true,
             'message' => 'Pembayaran berhasil.',
             'data' => [
+                'id' => (int) ($result['saleId'] ?? 0),
                 'uid' => $student->uid,
                 'namaSiswa' => $student->nama,
                 'saldo' => (int) $student->saldo,
-                'nominal' => (int) $result['nominal'],
-                'kodeTransaksi' => $result['kodeTransaksi'] ?? '',
+                'nominal' => $nominal,
+                'kodeTransaksi' => $kode,
             ],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function toSummaryRow(SaleTransaction $t): array
+    {
+        $itemCount = 0;
+        if (is_array($t->items)) {
+            foreach ($t->items as $i) {
+                if (! is_array($i)) {
+                    continue;
+                }
+                $itemCount += max(1, (int) ($i['qty'] ?? 1));
+            }
+        }
+
+        return [
+            'id' => $t->id,
+            'kodeTransaksi' => $t->kode_transaksi ?? '',
+            'tanggal' => $t->occurred_at->toIso8601String(),
+            'uid' => $t->student_uid ?? '',
+            'namaSiswa' => $t->student_name ?? '',
+            'nominal' => (int) $t->nominal,
+            'itemCount' => $itemCount,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function toDetailRow(SaleTransaction $t): array
+    {
+        $items = [];
+        if (is_array($t->items)) {
+            foreach ($t->items as $i) {
+                if (! is_array($i)) {
+                    continue;
+                }
+                $qty = max(1, (int) ($i['qty'] ?? 1));
+                $harga = (int) ($i['harga'] ?? 0);
+                $items[] = [
+                    'nama' => (string) ($i['nama'] ?? ''),
+                    'qty' => $qty,
+                    'harga' => $harga,
+                    'subtotal' => $harga * $qty,
+                ];
+            }
+        }
+
+        return [
+            'id' => $t->id,
+            'kodeTransaksi' => $t->kode_transaksi ?? '',
+            'tanggal' => $t->occurred_at->toIso8601String(),
+            'uid' => $t->student_uid ?? '',
+            'namaSiswa' => $t->student_name ?? '',
+            'nominal' => (int) $t->nominal,
+            'items' => $items,
+        ];
+    }
+
+    public function show(SaleTransaction $saleTransaction): JsonResponse
+    {
+        $user = $this->requireSaleReader();
+
+        if ($user->hasRole('wali')) {
+            $linkedUid = trim((string) ($user->student_uid ?? ''));
+            if ($linkedUid === '' || $saleTransaction->student_uid !== $linkedUid) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'Anda hanya dapat melihat belanja siswa yang tertaut pada akun ini.',
+                ], 403);
+            }
+        } elseif (! $user->hasAnyRole(['admin', 'kasir'])) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Akses ditolak.',
+            ], 403);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'data' => $this->toDetailRow($saleTransaction),
         ]);
     }
 
     public function index(Request $request): JsonResponse
     {
         $this->requireSaleReader();
+
+        if ($request->filled('recent')) {
+            $this->requireKasirOrAdmin();
+            $limit = min(100, max(1, (int) $request->query('recent', 50)));
+
+            $txs = SaleTransaction::query()
+                ->orderByDesc('occurred_at')
+                ->orderByDesc('id')
+                ->limit($limit)
+                ->get();
+
+            return response()->json([
+                'ok' => true,
+                'data' => $txs->map(fn (SaleTransaction $t) => $this->toSummaryRow($t))->all(),
+            ]);
+        }
 
         if ($request->filled('year')) {
             $year = (int) $request->query('year');
@@ -169,27 +289,7 @@ class SaleTransactionController extends Controller
 
             $txs = $txQuery->orderByDesc('occurred_at')->get();
 
-            $mapped = $txs->map(function (SaleTransaction $t) {
-                $itemCount = 0;
-                if (is_array($t->items)) {
-                    foreach ($t->items as $i) {
-                        if (! is_array($i)) {
-                            continue;
-                        }
-                        $itemCount += max(1, (int) ($i['qty'] ?? 1));
-                    }
-                }
-
-                return [
-                    'id' => $t->id,
-                    'kodeTransaksi' => $t->kode_transaksi ?? '',
-                    'tanggal' => $t->occurred_at->toIso8601String(),
-                    'uid' => $t->student_uid ?? '',
-                    'namaSiswa' => $t->student_name ?? '',
-                    'nominal' => (int) $t->nominal,
-                    'itemCount' => $itemCount,
-                ];
-            });
+            $mapped = $txs->map(fn (SaleTransaction $t) => $this->toSummaryRow($t));
 
             $yearsQuery = SaleTransaction::query();
             if ($user->hasRole('wali')) {
@@ -215,6 +315,22 @@ class SaleTransactionController extends Controller
                     'totalTransaksi' => $txs->count(),
                     'transaksi' => $mapped->all(),
                     'years' => $years,
+                ],
+            ]);
+        }
+
+        $user = $this->requireSaleReader();
+
+        if ($user->hasRole('wali')) {
+            $linkedUid = trim((string) ($user->student_uid ?? ''));
+            $count = $linkedUid === ''
+                ? 0
+                : SaleTransaction::query()->where('student_uid', $linkedUid)->count();
+
+            return response()->json([
+                'ok' => true,
+                'data' => [
+                    'count' => $count,
                 ],
             ]);
         }

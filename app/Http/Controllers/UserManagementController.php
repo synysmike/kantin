@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Student;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -56,6 +57,11 @@ class UserManagementController extends Controller
         ]);
 
         $user->syncRoles([$validated['role']]);
+
+        ActivityLogger::info('user.create', "User baru: {$user->username} ({$validated['role']})", [
+            'userId' => $user->id,
+            'role' => $validated['role'],
+        ], $request);
 
         return response()->json([
             'ok' => true,
@@ -133,6 +139,8 @@ class UserManagementController extends Controller
             $user->syncRoles([$nextRole]);
         }
 
+        ActivityLogger::info('user.update', "Ubah user: {$user->username}", ['userId' => $user->id], $request);
+
         return response()->json([
             'ok' => true,
             'message' => 'User berhasil diperbarui.',
@@ -152,7 +160,10 @@ class UserManagementController extends Controller
             }
         }
 
+        $username = $user->username;
         $user->delete();
+
+        ActivityLogger::info('user.delete', "Hapus user: {$username}");
 
         return response()->json([
             'ok' => true,
