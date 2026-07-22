@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kelola Produk</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
 </head>
@@ -67,9 +68,9 @@
                         <div class="form-text">Nomor faktur: 3 huruf/angka dari master + tanggal, jam, dan kode unik (otomatis saat simpan).</div>
                     </div>
                     <div class="mb-3">
-                        <label for="product-finance-select" class="form-label">Sumber modal / arus kas (opsional)</label>
-                        <select id="product-finance-select" class="form-select"></select>
-                        <div class="form-text">Hubungkan ke pencatatan dana di menu <a href="./keuangan">Keuangan</a> agar asal modal stok terlacak.</div>
+                        <label for="product-finance-select" class="form-label">Sumber modal / arus kas <span class="text-danger">*</span></label>
+                        <select id="product-finance-select" class="form-select" required></select>
+                        <div class="form-text">Wajib. Saat simpan, pembukuan mencatat pengurangan saldo sumber dana = harga grosir × stok. Kelola di <a href="./keuangan">Keuangan</a>.</div>
                     </div>
                     <div class="row g-3">
                         <div class="col-md-6">
@@ -89,13 +90,14 @@
                             <input type="text" id="product-supplier" class="form-control" placeholder="Nama pemasok">
                         </div>
                         <div class="col-md-4">
-                            <label for="product-stock" class="form-label">Stok</label>
-                            <input type="number" id="product-stock" class="form-control" min="0" value="0">
+                            <label for="product-stock" class="form-label">Stok <span class="text-danger">*</span></label>
+                            <input type="number" id="product-stock" class="form-control" min="1" step="1" value="1" required>
+                            <div class="form-text">Wajib &gt; 0. Modal = harga grosir × stok.</div>
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label for="product-cost-price" class="form-label">Harga Beli/Grosir</label>
-                        <input type="number" id="product-cost-price" class="form-control" min="0">
+                        <label for="product-cost-price" class="form-label">Harga Beli/Grosir <span class="text-danger">*</span></label>
+                        <input type="number" id="product-cost-price" class="form-control" min="1" required>
                     </div>
                     <div class="mb-3">
                         <label for="product-price" class="form-label">Harga</label>
@@ -249,13 +251,13 @@
             }
             sel.disabled = false;
             sel.innerHTML =
-                `<option value="">— Tidak ditautkan —</option>` +
+                `<option value="">— Pilih sumber modal —</option>` +
                 [...financeEntriesCache]
                     .sort((a, b) => String(b.tanggalTransaksi).localeCompare(String(a.tanggalTransaksi)))
-                    .map(
-                        (e) =>
-                            `<option value="${e.id}">${e.kodeReferensi} · ${formatRupiah(e.nominal)} · ${e.sumberDana}</option>`
-                    )
+                    .map((e) => {
+                        const sisa = e.sisaSaldo != null ? e.sisaSaldo : e.nominal;
+                        return `<option value="${e.id}">${e.kodeReferensi} · masuk ${formatRupiah(e.nominal)} · sisa ${formatRupiah(sisa)} · ${e.sumberDana}</option>`;
+                    })
                     .join("");
             if (selectedId) {
                 sel.value = String(selectedId);
@@ -292,7 +294,7 @@
             document.getElementById("product-invoice-info").classList.add("text-secondary");
             document.getElementById("product-date").value = new Date().toISOString().slice(0, 10);
             document.getElementById("product-supplier").value = "";
-            document.getElementById("product-stock").value = "0";
+            document.getElementById("product-stock").value = "1";
             document.getElementById("product-cost-price").value = "";
             document.getElementById("product-price").value = "";
             document.getElementById("product-active").checked = true;
@@ -425,7 +427,23 @@
                 alert("Pilih kategori produk.");
                 return;
             }
+            const stok = Number.parseInt(payload.stokAwal, 10);
+            if (!Number.isFinite(stok) || stok < 1) {
+                alert("Stok wajib diisi dan harus lebih dari 0.");
+                return;
+            }
+            const hargaBeli = Number.parseInt(payload.hargaBeli, 10);
+            if (!Number.isFinite(hargaBeli) || hargaBeli < 1) {
+                alert("Harga beli/grosir wajib diisi (minimal Rp1).");
+                return;
+            }
+            if (!payload.financeEntryId) {
+                alert("Pilih sumber modal / arus kas. Diperlukan agar pembukuan mencatat pengurangan dana.");
+                return;
+            }
             payload.categoryId = parseInt(payload.categoryId, 10);
+            payload.stokAwal = stok;
+            payload.hargaBeli = hargaBeli;
             let response;
             if (editingProductId) {
                 response = await fetch(`/api/products/${encodeURIComponent(editingProductId)}`, {

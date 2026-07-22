@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Top Up</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
@@ -35,7 +36,7 @@
                             <tr>
                                 <th>Kode transaksi</th>
                                 <th>Tanggal</th>
-                                <th>UID</th>
+                                <th>NIS</th>
                                 <th>Nama siswa</th>
                                 <th>Referensi</th>
                                 <th class="text-end">Nominal</th>
@@ -62,9 +63,9 @@
                     <p class="small text-secondary" id="topup-modal-status-hint"></p>
                     <div class="row g-3">
                         <div class="col-md-4">
-                            <label for="topup-uid" class="form-label">ID Kartu (UID)</label>
-                            <input type="text" id="topup-uid" class="form-control" placeholder="Masukkan UID" autocomplete="off">
-                            <div class="form-text d-none" id="topup-uid-wali-hint">UID siswa tertaut — tidak dapat diubah.</div>
+                            <label for="topup-nis" class="form-label">NIS / QR Kartu</label>
+                            <input type="text" id="topup-nis" class="form-control" placeholder="Scan QR atau ketik NIS" autocomplete="off">
+                            <div class="form-text d-none" id="topup-nis-wali-hint">NIS siswa tertaut — tidak dapat diubah.</div>
                         </div>
                         <div class="col-md-4">
                             <label for="topup-amount" class="form-label">Nominal Top Up (Rp)</label>
@@ -73,6 +74,34 @@
                         <div class="col-md-4">
                             <label for="topup-date" class="form-label">Tanggal Transaksi</label>
                             <input type="date" id="topup-date" class="form-control">
+                        </div>
+                        <div class="col-12">
+                            <div class="small text-secondary d-none" id="topup-student-loading">Mencari data siswa…</div>
+                            <div class="alert alert-warning py-2 px-3 mb-0 small d-none" id="topup-student-error" role="alert"></div>
+                            <div class="border rounded-3 bg-body-tertiary p-3 d-none" id="topup-student-card">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-sm-4">
+                                        <div class="text-secondary small">Nama siswa</div>
+                                        <div class="fw-semibold" id="topup-preview-nama">—</div>
+                                    </div>
+                                    <div class="col-sm-2">
+                                        <div class="text-secondary small">Kelas</div>
+                                        <div class="fw-semibold" id="topup-preview-kelas">—</div>
+                                    </div>
+                                    <div class="col-sm-3">
+                                        <div class="text-secondary small">Status kartu</div>
+                                        <div class="fw-semibold" id="topup-preview-status">—</div>
+                                    </div>
+                                    <div class="col-sm-3">
+                                        <div class="text-secondary small">Sisa saldo</div>
+                                        <div class="fw-bold text-primary fs-5" id="topup-preview-saldo">—</div>
+                                    </div>
+                                </div>
+                                <div class="small text-secondary mt-2 d-none" id="topup-preview-after-wrap">
+                                    Saldo setelah top up (perkiraan):
+                                    <strong class="text-success" id="topup-preview-after">—</strong>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="row g-3 mt-1">
@@ -147,6 +176,7 @@
         const isWali = session?.role === "wali";
         const isAdmin = session?.role === "admin";
         const linkedUid = session?.studentUid || "";
+        const linkedNis = session?.studentNoInduk || "";
 
         if (isAdmin) {
             document.getElementById("admin-verify-link-wrap").classList.remove("d-none");
@@ -157,6 +187,9 @@
         let editingItem = null;
         let topupsCache = [];
         let uploadedProof = null;
+        let previewStudent = null;
+        let nisLookupTimer = null;
+        let nisLookupSeq = 0;
         const topupModal = new bootstrap.Modal(document.getElementById("topupModal"));
         const rejectReasonModal = new bootstrap.Modal(document.getElementById("rejectReasonModal"));
 
@@ -168,7 +201,7 @@
             const meta = document.getElementById("reject-reason-meta");
             meta.innerHTML = `
                 <dt class="col-4 text-secondary">Kode transaksi</dt><dd class="col-8"><code>${item.kodeTransaksi || "-"}</code></dd>
-                <dt class="col-4 text-secondary">UID</dt><dd class="col-8"><code>${item.uid || "-"}</code></dd>
+                <dt class="col-4 text-secondary">NIS</dt><dd class="col-8"><code>${item.nis || item.uid || "-"}</code></dd>
                 <dt class="col-4 text-secondary">Nama siswa</dt><dd class="col-8">${item.namaSiswa || "-"}</dd>
                 <dt class="col-4 text-secondary">Nominal</dt><dd class="col-8">${formatRupiah(item.nominal)}</dd>
                 <dt class="col-4 text-secondary">Tanggal</dt><dd class="col-8">${item.tanggalTransaksi || "-"}</dd>
@@ -241,10 +274,10 @@
         }
 
         function applyTopupUidFieldState(uidValue) {
-            const uidEl = document.getElementById("topup-uid");
-            const hintEl = document.getElementById("topup-uid-wali-hint");
+            const uidEl = document.getElementById("topup-nis");
+            const hintEl = document.getElementById("topup-nis-wali-hint");
             if (isWali) {
-                uidEl.value = linkedUid || uidValue || "";
+                uidEl.value = linkedNis || linkedUid || uidValue || "";
                 uidEl.disabled = true;
                 uidEl.classList.add("bg-light");
                 hintEl.classList.remove("d-none");
@@ -258,8 +291,109 @@
             }
         }
 
+        function clearStudentPreview() {
+            previewStudent = null;
+            document.getElementById("topup-student-loading").classList.add("d-none");
+            document.getElementById("topup-student-error").classList.add("d-none");
+            document.getElementById("topup-student-error").textContent = "";
+            document.getElementById("topup-student-card").classList.add("d-none");
+            document.getElementById("topup-preview-after-wrap").classList.add("d-none");
+        }
+
+        function updateTopupAfterPreview() {
+            const wrap = document.getElementById("topup-preview-after-wrap");
+            if (!previewStudent) {
+                wrap.classList.add("d-none");
+                return;
+            }
+            const nominal = Number(document.getElementById("topup-amount").value) || 0;
+            if (nominal < 1) {
+                wrap.classList.add("d-none");
+                return;
+            }
+            const after = (Number(previewStudent.saldo) || 0) + nominal;
+            document.getElementById("topup-preview-after").textContent = formatRupiah(after);
+            wrap.classList.remove("d-none");
+        }
+
+        function renderStudentPreview(student) {
+            previewStudent = student;
+            document.getElementById("topup-student-loading").classList.add("d-none");
+            document.getElementById("topup-student-error").classList.add("d-none");
+            if (!student) {
+                document.getElementById("topup-student-card").classList.add("d-none");
+                return;
+            }
+            document.getElementById("topup-preview-nama").textContent = student.nama || "—";
+            document.getElementById("topup-preview-kelas").textContent = (student.kelas || "").trim() || "—";
+            document.getElementById("topup-preview-status").textContent = student.statusKartu || "—";
+            document.getElementById("topup-preview-saldo").textContent = formatRupiah(student.saldo);
+            document.getElementById("topup-student-card").classList.remove("d-none");
+            updateTopupAfterPreview();
+        }
+
+        async function refreshStudentPreview() {
+            const nis = document.getElementById("topup-nis").value.trim();
+            const loadingEl = document.getElementById("topup-student-loading");
+            const errEl = document.getElementById("topup-student-error");
+
+            if (!nis) {
+                clearStudentPreview();
+                return;
+            }
+
+            const seq = ++nisLookupSeq;
+            loadingEl.classList.remove("d-none");
+            document.getElementById("topup-student-card").classList.add("d-none");
+            errEl.classList.add("d-none");
+
+            try {
+                const response = await fetch(`/api/students/by-nis/${encodeURIComponent(nis)}`, fetchOpts);
+                const result = await response.json();
+                if (seq !== nisLookupSeq) {
+                    return;
+                }
+                if (!response.ok || !result.ok) {
+                    previewStudent = null;
+                    document.getElementById("topup-student-card").classList.add("d-none");
+                    errEl.textContent = result.message || "NIS tidak ditemukan di data siswa.";
+                    errEl.classList.remove("d-none");
+                    return;
+                }
+                renderStudentPreview(result.data);
+            } catch (e) {
+                if (seq !== nisLookupSeq) {
+                    return;
+                }
+                previewStudent = null;
+                document.getElementById("topup-student-card").classList.add("d-none");
+                errEl.textContent = e.message || "Gagal memuat data siswa.";
+                errEl.classList.remove("d-none");
+            } finally {
+                if (seq === nisLookupSeq) {
+                    loadingEl.classList.add("d-none");
+                }
+            }
+        }
+
+        function scheduleStudentPreviewLookup() {
+            if (nisLookupTimer) {
+                clearTimeout(nisLookupTimer);
+            }
+            const nis = document.getElementById("topup-nis").value.trim();
+            if (!nis) {
+                clearStudentPreview();
+                return;
+            }
+            if (nis.length < 3) {
+                clearStudentPreview();
+                return;
+            }
+            nisLookupTimer = setTimeout(() => refreshStudentPreview(), 350);
+        }
+
         function clearTopupForm() {
-            applyTopupUidFieldState(isWali ? linkedUid : "");
+            applyTopupUidFieldState(isWali ? (linkedNis || linkedUid) : "");
             document.getElementById("topup-amount").value = "";
             document.getElementById("topup-date").value = new Date().toISOString().slice(0, 10);
             document.getElementById("topup-channel").value = "Tunai";
@@ -268,6 +402,7 @@
             document.getElementById("topup-proof-info").textContent = "Belum ada file dipilih";
             document.getElementById("topup-security-notes").value = "";
             uploadedProof = null;
+            clearStudentPreview();
             setModalStatusHint(null);
         }
 
@@ -289,9 +424,18 @@
                   : "—";
             const catatan = (payload.catatanKeamanan || "").trim();
 
+            const namaPreview = previewStudent?.nama
+                ? `<dt class="col-5 text-secondary">Nama siswa</dt><dd class="col-7">${escHtml(previewStudent.nama)}</dd>`
+                : "";
+            const saldoPreview = previewStudent
+                ? `<dt class="col-5 text-secondary">Sisa saldo</dt><dd class="col-7">${formatRupiah(previewStudent.saldo)}</dd>`
+                : "";
+
             return `<dl class="row small text-start mb-0">
                 <dt class="col-5 text-secondary">Aksi</dt><dd class="col-7">${isEdit ? "Ubah permohonan" : "Tambah permohonan"}</dd>
-                <dt class="col-5 text-secondary">UID</dt><dd class="col-7"><code>${payload.uid || "-"}</code></dd>
+                <dt class="col-5 text-secondary">NIS</dt><dd class="col-7"><code>${payload.nis || payload.uid || "-"}</code></dd>
+                ${namaPreview}
+                ${saldoPreview}
                 <dt class="col-5 text-secondary">Nominal</dt><dd class="col-7 fw-semibold text-primary">${formatRupiah(payload.nominal)}</dd>
                 <dt class="col-5 text-secondary">Tanggal</dt><dd class="col-7">${payload.tanggalTransaksi || "-"}</dd>
                 <dt class="col-5 text-secondary">Channel</dt><dd class="col-7">${payload.channelPembayaran || "-"}</dd>
@@ -338,7 +482,7 @@
 
         function getTopupPayload() {
             const payload = {
-                uid: isWali ? linkedUid : document.getElementById("topup-uid").value.trim(),
+                nis: isWali ? (linkedNis || linkedUid) : document.getElementById("topup-nis").value.trim(),
                 nominal: document.getElementById("topup-amount").value,
                 tanggalTransaksi: document.getElementById("topup-date").value,
                 channelPembayaran: document.getElementById("topup-channel").value,
@@ -377,7 +521,7 @@
             editingTopupId = item.id;
             editingItem = { ...item };
             document.getElementById("topup-modal-title").textContent = "Edit Top Up";
-            applyTopupUidFieldState(isWali ? linkedUid : (item.uid || ""));
+            applyTopupUidFieldState(isWali ? (linkedNis || linkedUid) : (item.nis || item.uid || ""));
             document.getElementById("topup-amount").value = item.nominal || "";
             document.getElementById("topup-date").value = item.tanggalTransaksi || "";
             document.getElementById("topup-channel").value = item.channelPembayaran || "Tunai";
@@ -391,6 +535,7 @@
             uploadedProof = null;
             document.getElementById("topup-security-notes").value = item.catatanKeamanan || "";
             setModalStatusHint(item);
+            clearStudentPreview();
             topupModal.show();
         }
 
@@ -423,7 +568,7 @@
                 return `<tr>
                     <td><code class="small">${item.kodeTransaksi || "-"}</code></td>
                     <td>${item.tanggalTransaksi || "-"}</td>
-                    <td>${item.uid}</td>
+                    <td><code>${item.nis || item.uid || "-"}</code></td>
                     <td>${item.namaSiswa || "-"}</td>
                     <td>${item.kodeReferensi || "-"}</td>
                     <td class="text-end">${formatRupiah(item.nominal)}</td>
@@ -444,6 +589,35 @@
         }
 
         document.getElementById("btn-add-topup").addEventListener("click", openCreateTopupModal);
+
+        const topupNisEl = document.getElementById("topup-nis");
+        topupNisEl.addEventListener("input", scheduleStudentPreviewLookup);
+        topupNisEl.addEventListener("blur", () => {
+            if (nisLookupTimer) {
+                clearTimeout(nisLookupTimer);
+            }
+            refreshStudentPreview();
+        });
+        topupNisEl.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                if (nisLookupTimer) {
+                    clearTimeout(nisLookupTimer);
+                }
+                refreshStudentPreview();
+            }
+        });
+        document.getElementById("topup-amount").addEventListener("input", updateTopupAfterPreview);
+        document.getElementById("topupModal").addEventListener("shown.bs.modal", () => {
+            const nis = topupNisEl.value.trim();
+            if (nis) {
+                refreshStudentPreview();
+            }
+            if (!isWali) {
+                topupNisEl.focus();
+            }
+        });
+
         document.getElementById("topup-proof").addEventListener("change", async (event) => {
             const file = event.target.files?.[0];
             if (!file) {
@@ -540,18 +714,18 @@
             const payload = getTopupPayload();
             if (isWali) {
                 if (!linkedUid) {
-                    alert("Akun wali murid belum ditautkan ke UID siswa.");
+                    alert("Akun wali murid belum ditautkan ke siswa (NIS).");
                     return;
                 }
-                payload.uid = linkedUid;
+                payload.nis = linkedNis || linkedUid;
             }
             if (!editingTopupId && !payload.buktiTransaksi) {
                 alert("Bukti transaksi wajib diunggah.");
                 return;
             }
 
-            if (!payload.uid) {
-                alert("UID kartu wajib diisi.");
+            if (!payload.nis) {
+                alert("NIS kartu wajib diisi.");
                 return;
             }
             if (!payload.nominal || Number(payload.nominal) < 1) {
@@ -596,7 +770,7 @@
         });
 
         if (isWali && !linkedUid) {
-            alert("Akun wali murid belum ditautkan ke UID siswa. Hubungi admin.");
+            alert("Akun wali murid belum ditautkan ke siswa (NIS). Hubungi admin.");
         }
 
         clearTopupForm();

@@ -42,6 +42,7 @@ return [
             'logs.clear',
             'system.reset.read',
             'system.reset.execute',
+            'branding.manage',
         ],
     ],
 

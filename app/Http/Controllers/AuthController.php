@@ -6,6 +6,7 @@ use App\Http\Middleware\AuthenticateKantinApi;
 use App\Models\User;
 use App\Support\ActivityLogger;
 use App\Support\KantinApiToken;
+use App\Models\Student;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -58,6 +59,7 @@ class AuthController extends Controller
                 'nama' => $user->name,
                 'role' => $user->primaryRole(),
                 'studentUid' => $user->student_uid ?? '',
+                'studentNoInduk' => $this->resolveLinkedNis($user),
                 'loginAt' => now()->toIso8601String(),
             ],
         ]);
@@ -115,8 +117,19 @@ class AuthController extends Controller
                 'nama' => $user->name,
                 'role' => $user->primaryRole(),
                 'studentUid' => $user->student_uid ?? '',
+                'studentNoInduk' => $this->resolveLinkedNis($user),
                 'loginAt' => now()->toIso8601String(),
             ],
         ]);
+    }
+
+    private function resolveLinkedNis(User $user): string
+    {
+        $uid = trim((string) ($user->student_uid ?? ''));
+        if ($uid === '') {
+            return '';
+        }
+
+        return (string) (Student::query()->where('uid', $uid)->value('no_induk') ?? '');
     }
 }

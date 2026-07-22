@@ -1,7 +1,8 @@
 {
   "name": "Kantin Laravel 11",
   "dockerComposeFile": [
-    "../docker-compose.yml"
+    "../docker-compose.yml",
+    "docker-compose.devcontainer.yml"
   ],
   "service": "app",
   "workspaceFolder": "/var/www",
@@ -11,14 +12,17 @@
     "mysql"
   ],
   "shutdownAction": "stopCompose",
+  "remoteUser": "root",
   "customizations": {
     "vscode": {
       "extensions": [
         "bmewburn.vscode-intelephense-client",
         "xdebug.php-debug",
-        "EditorConfig.EditorConfig"
+        "EditorConfig.EditorConfig",
+        "GitHub.vscode-pull-request-github"
       ]
     }
   },
-  "postCreateCommand": "php artisan --version || true"
+  "postCreateCommand": "bash .devcontainer/setup-git.sh",
+  "postStartCommand": "bash .devcontainer/setup-git.sh"
 }

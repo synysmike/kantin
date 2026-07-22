@@ -34,11 +34,24 @@ class StudentController extends Controller
 
     public function showByUid(string $uid): JsonResponse
     {
-        $student = Student::query()->where('uid', $uid)->first();
+        return $this->showByCardCode($uid);
+    }
+
+    /**
+     * Lookup siswa dari kode QR kartu (NIS / no_induk). Fallback uid legacy.
+     */
+    public function showByNis(string $nis): JsonResponse
+    {
+        return $this->showByCardCode($nis);
+    }
+
+    private function showByCardCode(string $code): JsonResponse
+    {
+        $student = \App\Support\StudentCardLookup::find($code);
         if (! $student) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Data siswa tidak ditemukan.',
+                'message' => 'Data siswa tidak ditemukan untuk NIS / kode kartu tersebut.',
             ], 404);
         }
 
@@ -296,10 +309,11 @@ class StudentController extends Controller
             }
         }
 
-        $required = ['uid', 'nama'];
+        $required = ['uid', 'nama', 'no_induk'];
         foreach ($required as $req) {
             if (! isset($map[$req])) {
-                throw new \InvalidArgumentException('Kolom wajib "'.$req.'" tidak ditemukan di baris header. Gunakan template unduhan.');
+                $label = $req === 'no_induk' ? 'nis / no_induk' : $req;
+                throw new \InvalidArgumentException('Kolom wajib "'.$label.'" tidak ditemukan di baris header. Gunakan template unduhan.');
             }
         }
 
@@ -374,8 +388,12 @@ class StudentController extends Controller
     {
         $uid = $this->normalizeImportUid($cells['uid'] ?? null);
         $nama = trim((string) ($cells['nama'] ?? ''));
+        $noInduk = trim((string) ($cells['no_induk'] ?? ''));
         if ($uid === '' || $nama === '') {
             throw new \InvalidArgumentException('UID dan nama wajib diisi.');
+        }
+        if ($noInduk === '') {
+            throw new \InvalidArgumentException('NIS (no_induk) wajib diisi — dipakai untuk scan QR kartu.');
         }
 
         $tanggalLahir = $this->parseImportDate($cells['tanggal_lahir'] ?? null);
@@ -409,7 +427,7 @@ class StudentController extends Controller
             'kelas' => $this->nullableString($cells['kelas'] ?? null),
             'tanggal_lahir' => $tanggalLahir,
             'alamat_rumah' => $this->nullableString($cells['alamat_rumah'] ?? null),
-            'no_induk' => $this->nullableString($cells['no_induk'] ?? null),
+            'no_induk' => $noInduk,
             'jenis_kelamin' => $jk,
             'nama_wali' => $this->nullableString($cells['nama_wali'] ?? null),
             'no_hp_wali' => $this->nullableString($cells['no_hp_wali'] ?? null),
@@ -488,7 +506,12 @@ class StudentController extends Controller
             'kelas' => ['nullable', 'string', 'max:100'],
             'tanggal_lahir' => ['nullable', 'date'],
             'alamat_rumah' => ['nullable', 'string'],
-            'no_induk' => ['nullable', 'string', 'max:100'],
+            'no_induk' => array_values(array_filter([
+                $existing ? 'sometimes' : 'required',
+                'string',
+                'max:100',
+                Rule::unique('students', 'no_induk')->ignore($existing?->id),
+            ])),
             'jenis_kelamin' => ['nullable', 'in:L,P'],
             'nama_wali' => ['nullable', 'string', 'max:255'],
             'no_hp_wali' => ['nullable', 'string', 'max:100'],

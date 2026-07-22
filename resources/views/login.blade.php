@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login Sistem Kantin</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body {
@@ -46,6 +47,45 @@
             backdrop-filter: blur(8px);
         }
 
+        .brand-row {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .brand-row .brand-pill {
+            margin-bottom: 0 !important;
+        }
+
+        .login-brand-logo {
+            width: 3rem;
+            height: 3rem;
+            border-radius: 0.75rem;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            background: #fff;
+            overflow: hidden;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 0.25rem;
+            flex-shrink: 0;
+            box-shadow: 0 0.25rem 0.65rem rgba(15, 23, 42, 0.08);
+        }
+
+        .login-brand-logo.is-visible {
+            display: flex;
+        }
+
+        .login-brand-logo img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            object-position: center;
+            display: block;
+        }
+
         .brand-pill {
             background: #eff6ff;
             color: #1d4ed8;
@@ -83,7 +123,10 @@
         <div class="row g-4 align-items-center w-100">
             <div class="col-lg-6">
                 <div class="hero-text-box">
-                    <span class="brand-pill mb-3">MIN 2 Bangkalan</span>
+                    <div class="brand-row">
+                        <div class="login-brand-logo" id="login-brand-logo" aria-hidden="true"></div>
+                        <span class="brand-pill">MIN 2 Bangkalan</span>
+                    </div>
                     <h1 class="display-6 fw-bold mb-2">Sistem Manajemen Kantin Digital</h1>
                     <p class="text-secondary mb-0">Masuk untuk mengakses dashboard sesuai peran: admin, kasir, atau wali
                         murid.</p>
@@ -115,21 +158,26 @@
 
     <script src="./auth.js"></script>
     <script>
-        const BACKGROUNDS = [
+        const DEFAULT_BACKGROUNDS = [
             "https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=1800&q=80",
             "https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=1800&q=80",
             "https://images.unsplash.com/photo-1588072432836-e10032774350?auto=format&fit=crop&w=1800&q=80"
         ];
+        let BACKGROUNDS = [...DEFAULT_BACKGROUNDS];
         let currentBgIndex = 0;
         let activeLayer = "a";
         const layerA = document.getElementById("bg-layer-a");
         const layerB = document.getElementById("bg-layer-b");
+        let rotateTimer = null;
 
         function setLayerBackground(layer, imageUrl) {
-            layer.style.backgroundImage = `url("${imageUrl}")`;
+            layer.style.backgroundImage = `url("${String(imageUrl).replace(/"/g, "%22")}")`;
         }
 
         function rotateBackground() {
+            if (!BACKGROUNDS.length) {
+                return;
+            }
             currentBgIndex = (currentBgIndex + 1) % BACKGROUNDS.length;
             const nextLayer = activeLayer === "a" ? layerB : layerA;
             const prevLayer = activeLayer === "a" ? layerA : layerB;
@@ -140,8 +188,58 @@
             activeLayer = activeLayer === "a" ? "b" : "a";
         }
 
-        setLayerBackground(layerA, BACKGROUNDS[0]);
-        window.setInterval(rotateBackground, 15000);
+        function startSlideshow(urls) {
+            BACKGROUNDS = urls.length ? urls : [...DEFAULT_BACKGROUNDS];
+            currentBgIndex = 0;
+            activeLayer = "a";
+            layerA.classList.add("active");
+            layerB.classList.remove("active");
+            setLayerBackground(layerA, BACKGROUNDS[0]);
+            if (rotateTimer) {
+                window.clearInterval(rotateTimer);
+            }
+            if (BACKGROUNDS.length > 1) {
+                rotateTimer = window.setInterval(rotateBackground, 15000);
+            }
+        }
+
+        async function loadLoginBackgrounds() {
+            try {
+                const response = await fetch("/api/login-backgrounds", { credentials: "same-origin" });
+                const result = await response.json();
+                if (response.ok && result.ok && Array.isArray(result.data) && result.data.length) {
+                    startSlideshow(result.data.map((row) => row.url).filter(Boolean));
+                    return;
+                }
+            } catch {
+                /* pakai default */
+            }
+            startSlideshow(DEFAULT_BACKGROUNDS);
+        }
+
+        loadLoginBackgrounds();
+
+        async function loadLoginBrandLogo() {
+            const box = document.getElementById("login-brand-logo");
+            if (!box) {
+                return;
+            }
+            try {
+                const response = await fetch("/api/branding", { credentials: "same-origin" });
+                const result = await response.json();
+                const url = result?.data?.logoUrl;
+                if (!response.ok || !result.ok || !url) {
+                    return;
+                }
+                box.innerHTML = `<img src="${String(url).replace(/"/g, "&quot;")}" alt="Logo MIN 2 Bangkalan">`;
+                box.classList.add("is-visible");
+                box.setAttribute("aria-hidden", "false");
+            } catch {
+                /* tanpa logo jika gagal */
+            }
+        }
+
+        loadLoginBrandLogo();
 
         (async () => {
             const existingSession = getSession();

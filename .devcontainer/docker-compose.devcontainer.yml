@@ -1,0 +1,9 @@
+services:
+  app:
+    volumes:
+      - ${HOME}/.gitconfig:/root/.gitconfig:ro
+      - ${HOME}/.config/gh:/root/.config/gh
+    environment:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /var/www

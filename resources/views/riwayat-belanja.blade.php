@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Riwayat Belanja</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
 </head>
@@ -64,7 +65,7 @@
                             <tr>
                                 <th>Kode transaksi</th>
                                 <th>Tanggal</th>
-                                <th>UID</th>
+                                <th>NIS</th>
                                 <th class="text-end">Item</th>
                                 <th class="text-end">Nominal</th>
                                 <th class="text-end">Aksi</th>
@@ -178,7 +179,7 @@
             const first = rows[0];
             const linkedUid = getSession()?.studentUid || "";
             document.getElementById("sum-siswa").textContent = first
-                ? `${first.namaSiswa || "-"} (${first.uid || "-"})`
+                ? `${first.namaSiswa || "-"} (${first.nis || first.uid || "-"})`
                 : (linkedUid || "—");
 
             if (!rows.length) {
@@ -191,7 +192,7 @@
                     (r) => `<tr>
                     <td><code class="small">${r.kodeTransaksi || "-"}</code></td>
                     <td>${new Date(r.tanggal).toLocaleString("id-ID")}</td>
-                    <td><code>${r.uid || "-"}</code></td>
+                    <td><code>${r.nis || r.uid || "-"}</code></td>
                     <td class="text-end">${r.itemCount ?? 0}</td>
                     <td class="text-end">${formatRupiah(r.nominal)}</td>
                     <td class="text-end">
@@ -209,7 +210,7 @@
                 <dt class="col-sm-4 text-secondary">Waktu</dt>
                 <dd class="col-sm-8">${new Date(detail.tanggal).toLocaleString("id-ID")}</dd>
                 <dt class="col-sm-4 text-secondary">Siswa</dt>
-                <dd class="col-sm-8">${detail.namaSiswa || "-"} (<code>${detail.uid || "-"}</code>)</dd>
+                <dd class="col-sm-8">${detail.namaSiswa || "-"} (<code>${detail.nis || detail.uid || "-"}</code>)</dd>
             `;
             const itemsBody = document.getElementById("detail-items-table");
             const items = detail.items || [];

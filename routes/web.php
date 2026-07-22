@@ -3,7 +3,9 @@
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\SystemResetController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\LoginBackgroundController;
 use App\Http\Controllers\BookkeepingController;
+use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ProductCategoryController;
 use App\Http\Controllers\ProductController;
@@ -26,6 +28,7 @@ Route::get('/topup-struk.js', fn () => response()->file(base_path('topup-struk.j
 Route::get('/pos-struk.js', fn () => response()->file(base_path('pos-struk.js'), ['Content-Type' => 'application/javascript; charset=UTF-8']));
 
 Route::view('/login', 'login');
+Route::view('/login-backgrounds', 'login-backgrounds');
 Route::view('/index', 'index');
 Route::view('/siswa', 'siswa');
 Route::view('/users', 'users');
@@ -62,6 +65,21 @@ Route::redirect('/riwayat-belanja.html', '/riwayat-belanja');
 Route::post('/api/login', [AuthController::class, 'login'])
     ->withoutMiddleware([VerifyCsrfToken::class]);
 
+Route::get('/favicon.ico', [BrandingController::class, 'favicon'])
+    ->withoutMiddleware([VerifyCsrfToken::class]);
+Route::get('/apple-touch-icon.png', [BrandingController::class, 'favicon'])
+    ->withoutMiddleware([VerifyCsrfToken::class]);
+
+// Logo institusi: harus bisa dipakai di <img src> tanpa header token
+Route::get('/api/branding/logo', [BrandingController::class, 'show'])
+    ->withoutMiddleware([VerifyCsrfToken::class]);
+Route::get('/api/branding', [BrandingController::class, 'meta'])
+    ->withoutMiddleware([VerifyCsrfToken::class]);
+
+// Slide background login (publik, untuk slideshow)
+Route::get('/api/login-backgrounds', [LoginBackgroundController::class, 'publicIndex'])
+    ->withoutMiddleware([VerifyCsrfToken::class]);
+
 Route::middleware(['kantin.auth'])->group(function () {
     Route::post('/api/logout', [AuthController::class, 'logout'])
         ->withoutMiddleware([VerifyCsrfToken::class]);
@@ -72,6 +90,7 @@ Route::middleware(['kantin.auth'])->group(function () {
     Route::withoutMiddleware([VerifyCsrfToken::class])->group(function () {
         Route::middleware(['permission:students.read'])->group(function () {
             Route::get('/api/students', [StudentController::class, 'index']);
+            Route::get('/api/students/by-nis/{nis}', [StudentController::class, 'showByNis']);
             Route::get('/api/students/by-uid/{uid}', [StudentController::class, 'showByUid']);
         });
 
@@ -91,11 +110,14 @@ Route::middleware(['kantin.auth'])->group(function () {
             Route::post('/api/manage-users', [UserManagementController::class, 'store']);
             Route::put('/api/manage-users/{user}', [UserManagementController::class, 'update']);
             Route::delete('/api/manage-users/{user}', [UserManagementController::class, 'destroy']);
+            Route::get('/api/manage-users/wali/template', [UserManagementController::class, 'downloadWaliTemplate']);
+            Route::post('/api/manage-users/wali/import', [UserManagementController::class, 'importWali']);
         });
 
         Route::middleware(['permission:pembukuan.read'])->group(function () {
             Route::get('/api/pembukuan/years', [BookkeepingController::class, 'years']);
             Route::get('/api/pembukuan/summary', [BookkeepingController::class, 'summary']);
+            Route::get('/api/pembukuan/period', [BookkeepingController::class, 'period']);
         });
 
         Route::middleware(['permission:finance.read'])->group(function () {
@@ -162,6 +184,17 @@ Route::middleware(['kantin.auth'])->group(function () {
         });
         Route::middleware(['role_or_permission:admin|system.reset.execute'])->group(function () {
             Route::post('/api/system-reset', [SystemResetController::class, 'execute']);
+        });
+
+        // Admin role (Spatie) — tidak bergantung permission branding.manage sudah di-seed
+        Route::middleware(['role:admin'])->group(function () {
+            Route::post('/api/branding/logo', [BrandingController::class, 'upload']);
+            Route::delete('/api/branding/logo', [BrandingController::class, 'destroy']);
+
+            Route::get('/api/login-backgrounds/manage', [LoginBackgroundController::class, 'index']);
+            Route::post('/api/login-backgrounds/manage', [LoginBackgroundController::class, 'store']);
+            Route::put('/api/login-backgrounds/manage/{loginBackground}', [LoginBackgroundController::class, 'update']);
+            Route::delete('/api/login-backgrounds/manage/{loginBackground}', [LoginBackgroundController::class, 'destroy']);
         });
     });
 });

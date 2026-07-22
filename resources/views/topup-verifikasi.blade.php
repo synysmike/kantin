@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Verifikasi Top Up</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
 </head>
@@ -20,7 +21,7 @@
                             <tr>
                                 <th>Kode transaksi</th>
                                 <th>Tanggal</th>
-                                <th>UID</th>
+                                <th>NIS</th>
                                 <th>Nama siswa</th>
                                 <th>Referensi</th>
                                 <th class="text-end">Nominal</th>
@@ -145,7 +146,7 @@
             body.innerHTML = pendingRows.map((row) => `<tr>
                 <td><code class="small">${row.kodeTransaksi || "-"}</code></td>
                 <td>${row.tanggalTransaksi || "-"}</td>
-                <td>${row.uid}</td>
+                <td><code>${row.nis || row.uid || "-"}</code></td>
                 <td>${row.namaSiswa || "-"}</td>
                 <td>${row.kodeReferensi || "-"}</td>
                 <td class="text-end">${formatRupiah(row.nominal)}</td>
@@ -170,7 +171,7 @@
             selectedDetail = null;
             document.getElementById("verify-proof-wrap").innerHTML = "<p class=\"small text-secondary mb-0\">Memuat bukti…</p>";
             document.getElementById("verify-summary").innerHTML =
-                `<code>${item.kodeTransaksi || "-"}</code><br><strong>${item.uid}</strong> — ${item.namaSiswa || "-"} · ${formatRupiah(item.nominal)} · ${item.channelPembayaran || "-"}`;
+                `<code>${item.kodeTransaksi || "-"}</code><br><strong>${item.nis || item.uid}</strong> — ${item.namaSiswa || "-"} · ${formatRupiah(item.nominal)} · ${item.channelPembayaran || "-"}`;
             document.getElementById("verify-approve").checked = true;
             document.getElementById("verify-verifier").value = session?.nama || "";
             document.getElementById("verify-notes").value = item.catatanKeamanan || "";

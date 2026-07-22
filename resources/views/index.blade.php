@@ -4,7 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simulasi Kantin Digital</title>
+    <title>Sistem Informasi Kantin Digital MIN 2 Bangkalan</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
     <style>
@@ -68,6 +69,24 @@
             color: #fff;
             font-size: 1.5rem;
             box-shadow: 0 0.4rem 1rem rgba(37, 99, 235, 0.35);
+            overflow: hidden;
+        }
+
+        .hero-logo.has-custom-logo {
+            background: #fff;
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            box-shadow: 0 0.25rem 0.65rem rgba(15, 23, 42, 0.08);
+            padding: 0.3rem;
+        }
+
+        .hero-logo .institution-logo-img {
+            width: 100%;
+            height: 100%;
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            object-position: center;
+            display: block;
         }
 
         .hero-titles .hero-badge-dash {
@@ -304,7 +323,7 @@
             <div class="hero-card-inner">
                 <div class="hero-top">
                     <div class="hero-brand">
-                        <div class="hero-logo" aria-hidden="true">🏫</div>
+                        <div class="hero-logo" aria-hidden="true" data-institution-logo="hero" data-logo-fallback="🏫">🏫</div>
                         <div class="hero-titles">
                             <span class="hero-badge-dash">Dashboard Utama</span>
                             <h1 class="hero-title">MIN 2 Bangkalan</h1>
@@ -404,7 +423,7 @@
                             <div class="module-icon" aria-hidden="true">🎓</div>
                             <h2 class="h5 card-title mb-0">Kartu Siswa</h2>
                         </div>
-                        <p class="card-text text-secondary">Daftarkan siswa baru dan kelola data kartu RFID.</p>
+                        <p class="card-text text-secondary">Daftarkan siswa baru dan kelola data kartu siswa (QR NIS).</p>
                         <a class="btn btn-primary mt-auto" href="./siswa">Buka Halaman</a>
                     </div>
                 </div>
@@ -595,6 +614,9 @@
         }
 
         renderUserAvatarMenu("hero-user-menu");
+        if (typeof refreshInstitutionLogo === "function") {
+            refreshInstitutionLogo();
+        }
 
         document.querySelectorAll(".module-card").forEach((card, index) => {
             const moduleName = card.dataset.module;

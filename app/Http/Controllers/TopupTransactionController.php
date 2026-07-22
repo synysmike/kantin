@@ -46,6 +46,16 @@ class TopupTransactionController extends Controller
         if ($request->filled('uid')) {
             $query->where('student_uid', $request->query('uid'));
         }
+        if ($request->filled('nis')) {
+            $uidFromNis = Student::query()
+                ->where('no_induk', trim((string) $request->query('nis')))
+                ->value('uid');
+            if ($uidFromNis) {
+                $query->where('student_uid', $uidFromNis);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
 
         if ($request->query('status') === TopupTransaction::STATUS_DIPROSES) {
             $query->where('status', TopupTransaction::STATUS_DIPROSES);
@@ -512,7 +522,8 @@ class TopupTransactionController extends Controller
             : Rule::unique('topup_transactions', 'kode_referensi')->ignore($ignoreId);
 
         $v = $request->validate([
-            'uid' => ['required', 'string', 'max:255'],
+            'nis' => ['nullable', 'string', 'max:100'],
+            'uid' => ['nullable', 'string', 'max:255'],
             'nominal' => ['required', 'integer', 'min:1'],
             'tanggalTransaksi' => ['required', 'date'],
             'status' => ['required', Rule::in(['Disetujui', 'Diproses', 'Dibatalkan'])],
@@ -523,8 +534,22 @@ class TopupTransactionController extends Controller
             'catatanKeamanan' => ['nullable', 'string'],
         ]);
 
+        $cardCode = trim((string) ($v['nis'] ?? $v['uid'] ?? ''));
+        if ($cardCode === '') {
+            throw ValidationException::withMessages([
+                'nis' => ['NIS kartu wajib diisi (scan QR siswa).'],
+            ]);
+        }
+
+        $student = \App\Support\StudentCardLookup::find($cardCode);
+        if (! $student) {
+            throw ValidationException::withMessages([
+                'nis' => ['NIS / kartu tidak dikenal.'],
+            ]);
+        }
+
         return [
-            'student_uid' => trim($v['uid']),
+            'student_uid' => $student->uid,
             'nominal' => (int) $v['nominal'],
             'tanggal_transaksi' => Carbon::parse($v['tanggalTransaksi'])->toDateString(),
             'status' => $v['status'],
@@ -633,6 +658,7 @@ class TopupTransactionController extends Controller
             'id' => $t->id,
             'kodeTransaksi' => $t->kode_transaksi ?? '',
             'uid' => $t->student_uid,
+            'nis' => (string) (Student::query()->where('uid', $t->student_uid)->value('no_induk') ?? ''),
             'namaSiswa' => $t->student_name ?? '',
             'nominal' => (int) $t->nominal,
             'tanggalTransaksi' => $t->tanggal_transaksi?->toDateString(),

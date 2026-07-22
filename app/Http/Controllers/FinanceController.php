@@ -4,9 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\FinanceEntry;
 use App\Models\Product;
-use App\Models\SaleTransaction;
 use App\Models\User;
 use App\Support\ActivityLogger;
+use App\Support\FinanceFundUsage;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -57,7 +57,7 @@ class FinanceController extends Controller
             ->get();
 
         $productIds = $products->pluck('id')->all();
-        $qtySoldMap = $this->qtySoldMapForProducts($productIds);
+        $qtySoldMap = FinanceFundUsage::qtySoldMapForProducts($productIds);
 
         $nominal = (int) $financeEntry->nominal;
         $totalTerpakai = 0;
@@ -68,8 +68,8 @@ class FinanceController extends Controller
             $hargaBeli = (int) $product->harga_beli;
             $stok = (int) $product->stok;
             $qtyTerjual = (int) ($qtySoldMap[$product->id] ?? 0);
-            $qtyModal = $stok + $qtyTerjual;
-            $nominalPakai = $hargaBeli * $qtyModal;
+            $qtyModal = FinanceFundUsage::qtyModal($product, $qtyTerjual);
+            $nominalPakai = FinanceFundUsage::amountForProduct($product, $qtyTerjual);
             $totalTerpakai += $nominalPakai;
             $runningSisa -= $nominalPakai;
 
@@ -236,38 +236,6 @@ class FinanceController extends Controller
         ]);
     }
 
-    /**
-     * @param  list<string>  $productIds
-     * @return array<string, int>
-     */
-    private function qtySoldMapForProducts(array $productIds): array
-    {
-        if ($productIds === []) {
-            return [];
-        }
-
-        $map = array_fill_keys($productIds, 0);
-
-        SaleTransaction::query()
-            ->select(['items'])
-            ->orderBy('occurred_at')
-            ->chunk(200, function ($sales) use (&$map) {
-                foreach ($sales as $sale) {
-                    if (! is_array($sale->items)) {
-                        continue;
-                    }
-                    foreach ($sale->items as $item) {
-                        $productId = (string) ($item['productId'] ?? '');
-                        if ($productId !== '' && array_key_exists($productId, $map)) {
-                            $map[$productId] += max(0, (int) ($item['qty'] ?? 0));
-                        }
-                    }
-                }
-            });
-
-        return $map;
-    }
-
     private function generateKodeReferensi(): string
     {
         do {
@@ -320,10 +288,13 @@ class FinanceController extends Controller
      */
     private function toApiRow(FinanceEntry $e): array
     {
+        $terpakai = FinanceFundUsage::usedForFinanceEntry((int) $e->id);
+        $nominal = (int) $e->nominal;
+
         return [
             'id' => $e->id,
             'kodeReferensi' => $e->kode_referensi,
-            'nominal' => (int) $e->nominal,
+            'nominal' => $nominal,
             'sumberDana' => $e->sumber_dana,
             'keterangan' => $e->keterangan ?? '',
             'tanggalTransaksi' => $e->tanggal_transaksi->toDateString(),
@@ -339,6 +310,8 @@ class FinanceController extends Controller
             'verifiedAt' => $e->verified_at?->toIso8601String(),
             'verifiedByNama' => $e->verifiedBy?->name ?? '',
             'produkTerkait' => (int) ($e->products_count ?? 0),
+            'totalTerpakai' => $terpakai,
+            'sisaSaldo' => $nominal - $terpakai,
         ];
     }
 }

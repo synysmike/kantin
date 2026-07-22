@@ -1,21 +1,29 @@
-FROM php:8.3-fpm-alpine
+FROM php:8.3-fpm-bookworm
 
-RUN apk add --no-cache \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
+    ca-certificates \
     curl \
     git \
-    icu-dev \
+    gnupg \
+    libicu-dev \
+    libonig-dev \
     libzip-dev \
-    oniguruma-dev \
+    openssh-client \
     unzip \
-    zip
-
-RUN docker-php-ext-install intl pdo pdo_mysql zip
+    wget \
+    zip \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+      | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+      > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gh \
+    && docker-php-ext-install intl pdo pdo_mysql zip \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
-WORKDIR /opt/laravel-seed
-RUN composer create-project laravel/laravel . "11.*" --prefer-dist --no-interaction
 
 COPY docker/entrypoint.sh /usr/local/bin/init-laravel
 RUN chmod +x /usr/local/bin/init-laravel

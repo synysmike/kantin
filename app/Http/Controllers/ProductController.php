@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FinanceEntry;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Support\ActivityLogger;
+use App\Support\FinanceFundUsage;
 use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
@@ -39,13 +41,13 @@ class ProductController extends Controller
             'nama' => ['required', 'string', 'max:255'],
             'sku' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9\-_.]+$/'],
             'harga' => ['required', 'integer', 'min:1'],
-            'hargaBeli' => ['required', 'integer', 'min:0'],
+            'hargaBeli' => ['required', 'integer', 'min:1'],
             'categoryId' => ['required', 'integer', 'exists:product_categories,id'],
             'tanggalTransaksi' => ['nullable', 'date'],
             'supplier' => ['nullable', 'string', 'max:255'],
-            'stokAwal' => ['nullable', 'integer', 'min:0'],
+            'stokAwal' => ['required', 'integer', 'min:1'],
             'aktif' => ['sometimes', 'boolean'],
-            'financeEntryId' => ['nullable', 'integer', 'exists:finance_entries,id'],
+            'financeEntryId' => ['required', 'integer', 'exists:finance_entries,id'],
         ]);
 
         $category = ProductCategory::query()->whereKey((int) $v['categoryId'])->first();
@@ -78,17 +80,33 @@ class ProductController extends Controller
         }
 
         $id = 'PRD-'.bin2hex(random_bytes(4)).'-'.time();
+        $financeEntryId = (int) $v['financeEntryId'];
+        $hargaBeli = (int) $v['hargaBeli'];
+        $stok = (int) $v['stokAwal'];
 
-        $financeEntryId = isset($v['financeEntryId']) && $v['financeEntryId'] !== null
-            ? (int) $v['financeEntryId']
-            : null;
+        $financeEntry = FinanceEntry::query()->find($financeEntryId);
+        if (! $financeEntry) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Sumber modal / entri keuangan tidak ditemukan.',
+            ], 422);
+        }
+
+        try {
+            FinanceFundUsage::assertEnoughBalance($financeEntry, $hargaBeli, $stok);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
 
         $product = Product::query()->create([
             'id' => $id,
             'nama' => $nama,
             'sku' => $sku,
             'harga' => (int) $v['harga'],
-            'harga_beli' => (int) $v['hargaBeli'],
+            'harga_beli' => $hargaBeli,
             'product_category_id' => $category->id,
             'finance_entry_id' => $financeEntryId,
             'no_faktur' => $category->generateUniqueNoFaktur(),
@@ -96,19 +114,28 @@ class ProductController extends Controller
                 ? Carbon::parse($v['tanggalTransaksi'])->toDateString()
                 : null,
             'supplier' => trim((string) ($v['supplier'] ?? '')) ?: null,
-            'stok' => (int) ($v['stokAwal'] ?? 0),
+            'stok' => $stok,
             'aktif' => (bool) ($v['aktif'] ?? true),
         ]);
 
         $product->load(['category', 'financeEntry:id,kode_referensi,sumber_dana']);
 
-        ActivityLogger::info('product.create', "Produk baru: {$product->nama} ({$product->id})", [
-            'productId' => $product->id,
-        ], $request);
+        $modalPakai = $hargaBeli * $stok;
+        ActivityLogger::info(
+            'product.create',
+            "Produk baru: {$product->nama} ({$product->id}) · modal Rp ".number_format($modalPakai, 0, ',', '.')." dari {$financeEntry->kode_referensi}",
+            [
+                'productId' => $product->id,
+                'financeEntryId' => $financeEntryId,
+                'modalPakai' => $modalPakai,
+                'stok' => $stok,
+            ],
+            $request
+        );
 
         return response()->json([
             'ok' => true,
-            'message' => 'Produk berhasil disimpan.',
+            'message' => 'Produk berhasil disimpan. Pembukuan mencatat pemakaian sumber dana Rp '.number_format($modalPakai, 0, ',', '.').'.',
             'data' => $this->toApiRow($product),
         ]);
     }
@@ -121,13 +148,13 @@ class ProductController extends Controller
             'nama' => ['required', 'string', 'max:255'],
             'sku' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9\-_.]+$/'],
             'harga' => ['required', 'integer', 'min:1'],
-            'hargaBeli' => ['required', 'integer', 'min:0'],
+            'hargaBeli' => ['required', 'integer', 'min:1'],
             'categoryId' => ['required', 'integer', 'exists:product_categories,id'],
             'tanggalTransaksi' => ['nullable', 'date'],
             'supplier' => ['nullable', 'string', 'max:255'],
-            'stokAwal' => ['nullable', 'integer', 'min:0'],
+            'stokAwal' => ['required', 'integer', 'min:1'],
             'aktif' => ['sometimes', 'boolean'],
-            'financeEntryId' => ['nullable', 'integer', 'exists:finance_entries,id'],
+            'financeEntryId' => ['required', 'integer', 'exists:finance_entries,id'],
         ]);
 
         $category = ProductCategory::query()->whereKey((int) $v['categoryId'])->first();
@@ -163,14 +190,33 @@ class ProductController extends Controller
             ], 422);
         }
 
-        $financeEntryId = isset($v['financeEntryId']) && $v['financeEntryId'] !== null
-            ? (int) $v['financeEntryId']
-            : null;
+        $financeEntryId = (int) $v['financeEntryId'];
+        $hargaBeli = (int) $v['hargaBeli'];
+        $stok = (int) $v['stokAwal'];
+
+        $financeEntry = FinanceEntry::query()->find($financeEntryId);
+        if (! $financeEntry) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Sumber modal / entri keuangan tidak ditemukan.',
+            ], 422);
+        }
+
+        try {
+            $soldMap = FinanceFundUsage::qtySoldMapForProducts([$product->id]);
+            $qtyModal = $stok + (int) ($soldMap[$product->id] ?? 0);
+            FinanceFundUsage::assertEnoughBalance($financeEntry, $hargaBeli, $qtyModal, $product->id);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
 
         $product->nama = $nama;
         $product->sku = $sku;
         $product->harga = (int) $v['harga'];
-        $product->harga_beli = (int) $v['hargaBeli'];
+        $product->harga_beli = $hargaBeli;
         $product->product_category_id = $category->id;
         $product->finance_entry_id = $financeEntryId;
         if ($product->no_faktur === null || $product->no_faktur === '') {
@@ -180,19 +226,28 @@ class ProductController extends Controller
             ? Carbon::parse($v['tanggalTransaksi'])->toDateString()
             : null;
         $product->supplier = trim((string) ($v['supplier'] ?? '')) ?: null;
-        $product->stok = (int) ($v['stokAwal'] ?? $product->stok);
+        $product->stok = $stok;
         $product->aktif = (bool) ($v['aktif'] ?? $product->aktif);
         $product->save();
 
         $product->load(['category', 'financeEntry:id,kode_referensi,sumber_dana']);
 
-        ActivityLogger::info('product.update', "Ubah produk: {$product->nama} ({$product->id})", [
-            'productId' => $product->id,
-        ], $request);
+        $modalPakai = $hargaBeli * $stok;
+        ActivityLogger::info(
+            'product.update',
+            "Ubah produk: {$product->nama} ({$product->id}) · modal Rp ".number_format($modalPakai, 0, ',', '.')." dari {$financeEntry->kode_referensi}",
+            [
+                'productId' => $product->id,
+                'financeEntryId' => $financeEntryId,
+                'modalPakai' => $modalPakai,
+                'stok' => $stok,
+            ],
+            $request
+        );
 
         return response()->json([
             'ok' => true,
-            'message' => 'Produk berhasil diperbarui.',
+            'message' => 'Produk berhasil diperbarui. Pembukuan menyinkronkan pemakaian sumber dana.',
             'data' => $this->toApiRow($product->fresh(['category', 'financeEntry:id,kode_referensi,sumber_dana'])),
         ]);
     }

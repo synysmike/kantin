@@ -25,13 +25,21 @@ class SaleTransactionController extends Controller
         $this->requireKasirOrAdmin();
 
         $validated = $request->validate([
-            'uid' => ['required', 'string', 'max:255'],
+            'nis' => ['nullable', 'string', 'max:100'],
+            'uid' => ['nullable', 'string', 'max:255'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.productId' => ['required', 'string', 'max:64'],
             'items.*.qty' => ['sometimes', 'integer', 'min:1'],
         ]);
 
-        $uid = trim($validated['uid']);
+        $cardCode = trim((string) ($validated['nis'] ?? $validated['uid'] ?? ''));
+        if ($cardCode === '') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'NIS kartu wajib diisi (scan QR siswa).',
+            ], 422);
+        }
+
         $counts = [];
         foreach ($validated['items'] as $row) {
             $pid = trim((string) ($row['productId'] ?? ''));
@@ -50,10 +58,10 @@ class SaleTransactionController extends Controller
         }
 
         try {
-            $result = DB::transaction(function () use ($uid, $counts) {
-                $student = Student::query()->where('uid', $uid)->lockForUpdate()->first();
+            $result = DB::transaction(function () use ($cardCode, $counts) {
+                $student = \App\Support\StudentCardLookup::find($cardCode, true);
                 if (! $student) {
-                    throw new \RuntimeException('Kartu tidak dikenal.');
+                    throw new \RuntimeException('NIS / kartu tidak dikenal.');
                 }
 
                 $productIds = array_keys($counts);
@@ -136,10 +144,11 @@ class SaleTransactionController extends Controller
 
         ActivityLogger::info(
             'pos.checkout',
-            "Checkout POS {$kode} · UID {$student->uid} · Rp ".number_format($nominal, 0, ',', '.'),
+            "Checkout POS {$kode} · NIS ".($student->no_induk ?: $student->uid)." · Rp ".number_format($nominal, 0, ',', '.'),
             [
                 'saleId' => (int) ($result['saleId'] ?? 0),
                 'uid' => $student->uid,
+                'nis' => $student->no_induk,
                 'nominal' => $nominal,
                 'kodeTransaksi' => $kode,
             ],
@@ -152,6 +161,7 @@ class SaleTransactionController extends Controller
             'data' => [
                 'id' => (int) ($result['saleId'] ?? 0),
                 'uid' => $student->uid,
+                'nis' => $student->no_induk ?? '',
                 'namaSiswa' => $student->nama,
                 'saldo' => (int) $student->saldo,
                 'nominal' => $nominal,
@@ -180,6 +190,7 @@ class SaleTransactionController extends Controller
             'kodeTransaksi' => $t->kode_transaksi ?? '',
             'tanggal' => $t->occurred_at->toIso8601String(),
             'uid' => $t->student_uid ?? '',
+            'nis' => $this->nisForUid($t->student_uid),
             'namaSiswa' => $t->student_name ?? '',
             'nominal' => (int) $t->nominal,
             'itemCount' => $itemCount,
@@ -213,10 +224,21 @@ class SaleTransactionController extends Controller
             'kodeTransaksi' => $t->kode_transaksi ?? '',
             'tanggal' => $t->occurred_at->toIso8601String(),
             'uid' => $t->student_uid ?? '',
+            'nis' => $this->nisForUid($t->student_uid),
             'namaSiswa' => $t->student_name ?? '',
             'nominal' => (int) $t->nominal,
             'items' => $items,
         ];
+    }
+
+    private function nisForUid(?string $uid): string
+    {
+        $uid = trim((string) $uid);
+        if ($uid === '') {
+            return '';
+        }
+
+        return (string) (Student::query()->where('uid', $uid)->value('no_induk') ?? '');
     }
 
     public function show(SaleTransaction $saleTransaction): JsonResponse

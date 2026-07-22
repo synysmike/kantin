@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Edit Biodata Siswa</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
 </head>
@@ -150,7 +151,7 @@
             if (isAdminViewer) {
                 document.querySelector(".card.shadow-sm.mb-4 .card-body").innerHTML =
                     '<p class="mb-2 fw-semibold">Mode admin</p>' +
-                    '<p class="text-secondary mb-2">Halaman ini untuk wali yang sudah ditaut ke UID siswa. Sebagai admin, ubah biodata lewat menu <a href="./siswa">Kartu Siswa</a>.</p>' +
+                    '<p class="text-secondary mb-2">Halaman ini untuk wali yang sudah ditaut ke siswa. Sebagai admin, ubah biodata lewat menu <a href="./siswa">Kartu Siswa</a>.</p>' +
                     '<a class="btn btn-sm btn-primary" href="./siswa">Buka Kartu Siswa</a>';
                 document.querySelectorAll("#bio-no-induk, #bio-nama, #bio-kelas, #bio-jenis-kelamin, #bio-tanggal-lahir, #bio-alamat-rumah, #bio-nama-wali, #bio-nohp-wali, #bio-alergi, #bio-catatan, #btn-simpan").forEach((el) => {
                     el.disabled = true;

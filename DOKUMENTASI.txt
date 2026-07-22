@@ -1,0 +1,361 @@
+================================================================================
+  SISTEM KANTIN DIGITAL — MIN 2 BANGKALAN
+  Dokumentasi Aplikasi
+  Versi dokumen: Juli 2026 (selaras dengan Readme.md)
+================================================================================
+
+1. RINGKASAN
+--------------------------------------------------------------------------------
+Aplikasi kantin digital berbasis Laravel 11 dengan antarmuka web (Blade +
+Bootstrap 5 + JavaScript). Data operasional disimpan di MySQL. Sistem mendukung
+tiga peran pengguna: Admin, Kasir, dan Wali Murid.
+
+Fitur utama:
+  - Manajemen kartu siswa (CRUD, DataTables, filter kelas, impor Excel)
+  - Kelola user + impor Excel wali (kolom NIS → taut student_uid)
+  - Top up saldo & verifikasi (admin)
+  - Kasir POS (scan barcode SKU, scan QR NIS, limit harian)
+  - Master kategori & produk (dengan SKU/barcode)
+  - Keuangan (dana masuk, bukti, verifikasi, riwayat penggunaan modal)
+  - Pembukuan (omzet, modal, laba)
+  - System log aktivitas
+  - Reset sistem (admin — kosongkan data transaksi terpilih)
+  - Biodata & riwayat belanja (wali murid)
+
+Timezone aplikasi: Asia/Jakarta (WIB).
+
+Identitas kartu siswa: QR code berisi NIS (kolom no_induk, unik).
+Lookup POS/top up memakai NIS; uid tetap sebagai kunci internal di DB.
+
+
+2. TEKNOLOGI
+--------------------------------------------------------------------------------
+  Backend     : Laravel 11, PHP 8.x
+  Database    : MySQL 8.x
+  Frontend    : Blade, Bootstrap 5, JavaScript (auth.js, header.js, per-halaman)
+  Auth/RBAC   : Spatie Laravel Permission
+  Container   : Docker Compose (nginx + php-fpm + MySQL) — opsional
+  Excel       : PhpSpreadsheet (impor siswa & impor wali murid)
+
+
+3. MENJALANKAN APLIKASI
+--------------------------------------------------------------------------------
+3.1 Docker Compose
+  docker compose up --build -d
+
+  URL aplikasi (host) : http://localhost:4311
+  MySQL dari host     : localhost:4312 (user: kantin, pass: kantin_password, db: kantin)
+  MySQL dari container: host mysql, port 3306
+
+3.2 Setelah clone / update kode
+  composer install
+  php artisan migrate --force
+  php artisan db:seed --force
+  php artisan optimize:clear
+  php artisan route:clear
+
+3.3 Permission RBAC (setelah ubah config/kantin_permissions.php)
+  php artisan db:seed --class=RoleAndPermissionSeeder --force
+
+3.4 Permission folder Laravel
+  Pastikan storage/ dan bootstrap/cache dapat ditulis user PHP-FPM (www-data).
+
+
+4. AKUN LOGIN DEFAULT (SEEDER)
+--------------------------------------------------------------------------------
+  Jalankan: php artisan db:seed --force
+
+  +-------------+----------------+-------------+----------------------------------+
+  | Peran       | Username       | Password    | Catatan                          |
+  +-------------+----------------+-------------+----------------------------------+
+  | Admin       | admin.kantin   | Admin#2026  | Akses penuh                      |
+  | Kasir       | kasir.utama    | Kasir#2026  | POS, produk, top up            |
+  | Wali murid  | wali.siswa     | Wali#2026   | student_uid: 1099283 (contoh)  |
+  +-------------+----------------+-------------+----------------------------------+
+
+  Login API: POST /api/login
+  Body JSON: { "username": "...", "password": "..." }
+
+  Sesi browser: localStorage key "kantinSession"
+  Validasi sesi server: GET /api/session (middleware kantin.auth)
+
+
+5. PERAN & HAK AKSES
+--------------------------------------------------------------------------------
+5.1 Peran (Spatie Role)
+  admin  — semua izin (*)
+  kasir  — siswa baca, kategori/produk, POS, top up, keuangan baca
+  wali   — biodata, riwayat belanja, top up (siswa tertaut)
+
+5.2 Menu dashboard per peran
+  Admin  — semua modul kartu dashboard
+  Kasir  — Top Up, POS, Kelola Produk
+  Wali   — Biodata, Top Up, Riwayat Belanja
+
+5.3 Menu avatar user (pojok kanan header)
+  Admin  — Edit Logo, System Log, Reset Sistem, Logout
+  Kasir  — Logout
+  Wali   — Logout
+
+  Edit Logo: unggah logo institusi (PNG/JPG/WEBP/GIF, max 2MB).
+  Logo dipakai di tombol home header/dashboard dan kop surat laporan PDF.
+
+5.4 Cluster izin (config/kantin_permissions.php)
+  kartu_siswa      : students.read, students.manage, students.biodata
+  pengguna_internal: users.manage
+  master_produk    : categories.manage, products.manage
+  pos_penjualan    : pos.checkout, sales.read
+  saldo_topup      : topup.read/create/manage/verify/dump
+  laporan          : pembukuan.read
+  keuangan         : finance.read/manage/verify
+  sistem           : logs.read, logs.clear, system.reset.read/execute, branding.manage
+
+
+6. HALAMAN WEB (RUTE UI)
+--------------------------------------------------------------------------------
+  Path                  | Keterangan
+  ----------------------+-------------------------------------------------------
+  /, /login             | Halaman login
+  /index                | Dashboard utama (kartu modul + statistik)
+  /siswa                | Kartu siswa (CRUD + DataTables + filter kelas + impor Excel)
+  /users                | Kelola user (CRUD + impor Excel wali + NIS)
+  /topup                | Permohonan / riwayat top up saldo
+  /topup-verifikasi     | Verifikasi top up (admin)
+  /pos                  | Kasir POS (scan SKU, keranjang, tap kartu)
+  /produk               | Kelola produk (+ SKU/barcode)
+  /kategori             | Master kategori produk (admin)
+  /keuangan             | Dana masuk, bukti, verifikasi (admin)
+  /pembukuan            | Laporan pembukuan tahunan
+  /log                  | System log aktivitas (admin)
+  /reset-sistem         | Reset data operasional (admin)
+  /login-backgrounds    | Kelola slide background halaman login (admin)
+  /biodata              | Edit biodata siswa (wali)
+  /riwayat-belanja      | Riwayat belanja siswa tertaut (wali)
+
+  Redirect lama: /*.html → path tanpa .html
+  Redirect: /tahun → /pembukuan
+
+  Aset statis (root proyek, dilayani lewat rute):
+    /auth.js, /header.js, /header.css, /app.js
+    /pos-struk.js, /topup-struk.js
+
+
+7. MODUL & ALUR BISNIS
+--------------------------------------------------------------------------------
+7.1 Kartu Siswa (/siswa)
+  - CRUD siswa: UID, NIS (no_induk), nama, kelas, saldo, limit harian, dll.
+  - DataTables + filter kelas
+  - Unduh template Excel & impor massal (.xlsx)
+  - API: /api/students*
+
+7.1b Kelola User (/users)
+  - CRUD admin/kasir/wali; wali wajib tertaut siswa
+  - Unduh template & impor Excel wali: username, nama, password, nis
+  - API: /api/manage-users*, /api/manage-users/wali/template|import
+
+7.2 Top Up (/topup, /topup-verifikasi)
+  - Input/scan NIS (QR) siswa
+  - Wali/kasir/admin: ajukan top up saldo
+  - Admin: setujui/tolak di verifikasi
+  - Bukti transfer (JSON/base64) disimpan di DB
+  - API: /api/topup-transactions*
+
+7.3 Kasir POS (/pos)
+  - Daftar produk aktif dari database
+  - Scan barcode / SKU → item masuk keranjang (Enter)
+  - Scan QR NIS siswa → tampil saldo & sisa limit harian
+  - Limit harian reset otomatis per hari kalender (WIB)
+  - Checkout: kurangi stok, saldo siswa, catat sale_transactions
+  - Cetak struk setelah bayar sukses
+  - API: GET/POST /api/sale-transactions, GET /api/students/by-nis/{nis}
+
+7.4 Kelola Produk (/produk)
+  - Field wajib: SKU/barcode (unik), nama, kategori, harga, harga beli
+  - SKU dipakai scanner di POS
+  - Opsional: sumber modal (finance_entry_id), supplier, stok
+  - No faktur otomatis dari prefix kategori
+  - API: /api/products*
+
+7.5 Master Kategori (/kategori) — admin
+  - Nama kategori + format awalan faktur (3 karakter)
+  - API: /api/product-categories*
+
+7.6 Keuangan (/keuangan) — admin
+  - Catat dana masuk + unggah bukti (JPG/PNG/WebP/PDF)
+  - Konfirmasi nominal ganda, kode referensi unik (FIN-...)
+  - Verifikasi dua langkah (admin lain)
+  - Tombol Detail: riwayat penggunaan modal per produk terkait
+  - Nominal pakai = harga beli × (stok + qty terjual POS)
+  - API: /api/finance-entries*
+
+7.7 Pembukuan (/pembukuan) — admin
+  - Ringkasan per tahun: omzet, modal, laba dari penjualan POS
+  - Dana masuk keuangan (admin)
+  - Kartu laporan mingguan (Senin–Minggu) & bulanan + cetak
+  - API: /api/pembukuan/years, /api/pembukuan/summary, /api/pembukuan/period
+
+7.8 System Log (/log) — admin
+  - Riwayat aktivitas: login, POS, top up, CRUD, reset, dll.
+  - API: GET/DELETE /api/activity-logs
+
+7.9 Reset Sistem (/reset-sistem) — admin
+  - Kosongkan data terpilih: top up+saldo, POS, produk, kategori, keuangan
+  - Konfirmasi ketik "RESET"
+  - Biodata siswa & akun user TIDAK dihapus
+  - API: GET /api/system-reset/preview, POST /api/system-reset
+
+7.10 Biodata & Riwayat Belanja (wali)
+  - Biodata: edit data siswa tertaut (no induk tidak bisa diubah wali)
+  - Riwayat: transaksi belanja siswa tertaut + detail modal
+
+
+8. API BACKEND (RINGKAS)
+--------------------------------------------------------------------------------
+Semua endpoint di bawah middleware kantin.auth kecuali POST /api/login.
+CSRF dinonaktifkan untuk grup API (fetch dari halaman Blade).
+
+  AUTENTIKASI
+    POST   /api/login
+    POST   /api/logout
+    GET    /api/session
+
+  SISWA
+    GET    /api/students
+    GET    /api/students/by-nis/{nis}
+    GET    /api/students/by-uid/{uid}
+    GET    /api/students/template
+    POST   /api/students/import
+    POST   /api/students
+    PUT    /api/students/{uid}
+    DELETE /api/students/{uid}
+
+  PENGGUNA
+    GET    /api/manage-users
+    POST   /api/manage-users
+    PUT    /api/manage-users/{id}
+    DELETE /api/manage-users/{id}
+    GET    /api/manage-users/wali/template   (template Excel impor wali)
+    POST   /api/manage-users/wali/import    (Excel: username, nama, password, nis → taut student_uid)
+
+  PRODUK & KATEGORI
+    GET/POST/PUT/DELETE  /api/products
+    GET/POST/PUT/DELETE  /api/product-categories
+
+  POS / PENJUALAN
+    GET    /api/sale-transactions
+    GET    /api/sale-transactions/{id}
+    POST   /api/sale-transactions          (checkout: uid + items[])
+
+  TOP UP
+    GET    /api/topup-transactions
+    GET    /api/topup-transactions/{id}
+    POST   /api/topup-transactions
+    PUT    /api/topup-transactions/{id}
+    DELETE /api/topup-transactions/{id}
+    POST   /api/topup-transactions/{id}/verify
+    POST   /api/topup-transactions/dump
+
+  KEUANGAN
+    GET    /api/finance-entries
+    GET    /api/finance-entries/{id}       (detail + riwayat penggunaan)
+    POST   /api/finance-entries
+    POST   /api/finance-entries/{id}/verify
+    GET    /api/finance-entries/{id}/bukti
+
+  PEMBUKUAN
+    GET    /api/pembukuan/years
+    GET    /api/pembukuan/summary?year=YYYY
+    GET    /api/pembukuan/period?type=week&date=YYYY-MM-DD
+    GET    /api/pembukuan/period?type=month&year=YYYY&month=M
+
+  SYSTEM
+    GET    /api/activity-logs
+    DELETE /api/activity-logs
+    GET    /api/system-reset/preview
+    POST   /api/system-reset
+    GET    /api/branding
+    GET    /api/branding/logo
+    POST   /api/branding/logo          (admin: upload)
+    DELETE /api/branding/logo          (admin: reset)
+
+
+9. TABEL DATABASE UTAMA
+--------------------------------------------------------------------------------
+  users                 — akun login (username, role Spatie, student_uid wali)
+  students              — kartu siswa (uid, nama, saldo, limit_harian, ...)
+  products              — produk kasir (id, sku, nama, harga, stok, ...)
+  product_categories    — kategori + format_kode_faktur
+  sale_transactions     — transaksi POS (kode_transaksi, items JSON, nominal)
+  topup_transactions    — permohonan/riwayat top up
+  finance_entries       — dana masuk keuangan + bukti file
+  activity_logs         — log aktivitas sistem
+  roles, permissions    — Spatie RBAC
+
+
+10. STRUKTUR FILE PENTING
+--------------------------------------------------------------------------------
+  routes/web.php                          — rute UI + API
+  config/kantin_permissions.php           — definisi izin & peran
+  auth.js                                 — sesi, MODULE_ACCESS, fetch API
+  header.js / header.css                  — header + menu avatar dropdown
+  resources/views/*.blade.php             — halaman modul
+  app/Http/Controllers/*                  — controller API
+  app/Models/*                            — model Eloquent
+  app/Support/ActivityLogger.php          — pencatatan log
+  app/Support/StudentDailyLimit.php       — limit belanja harian siswa
+  database/migrations/*                   — skema database
+  database/seeders/*                      — data awal (user, produk demo)
+
+
+11. SKU / BARCODE PRODUK
+--------------------------------------------------------------------------------
+  - Kolom products.sku (unik, max 64 karakter)
+  - Format: huruf, angka, tanda - _ .
+  - Wajib diisi saat tambah/edit produk
+  - POS: field "Scan barcode / SKU" — scanner mengetik kode + Enter
+  - Produk demo seeder (contoh SKU):
+      Nasi Goreng   → 8990000000001
+      Es Teh Manis  → 8990000000002
+      Gorengan      → 8990000000003
+      Ayam Bakar    → 8990000000004
+
+
+12. TROUBLESHOOTING
+--------------------------------------------------------------------------------
+  Login gagal
+    → Pastikan migrate + seed sudah jalan; cek tabel users.
+
+  500 / error storage
+    → chown www-data storage/ bootstrap/cache; chmod writable.
+
+  Route modul baru tidak muncul
+    → php artisan route:clear
+
+  Izin ditolak (403) setelah update permission
+    → php artisan db:seed --class=RoleAndPermissionSeeder
+
+  Wali tidak bisa dibuat / impor NIS gagal
+    → Daftarkan siswa dulu (no_induk); pastikan NIS belum tertaut wali lain.
+
+  500 / compiled views permission denied
+    → chown -R www-data:www-data storage bootstrap/cache (PHP-FPM sering UID 33).
+
+  Verifikasi top up kosong / error memory
+    → Index tanpa kolom bukti besar; detail via GET /api/topup-transactions/{id}
+
+  Dropdown menu avatar tertutup konten
+    → Pastikan header.css & header.js versi terbaru (z-index + posisi fixed).
+
+  Produk lama tidak bisa di-scan
+    → Edit produk dan isi field SKU/barcode.
+
+
+13. DOKUMENTASI TERKAIT
+--------------------------------------------------------------------------------
+  Readme.md      — dokumentasi teknis Markdown (perbarui saat ada perubahan fitur)
+  checklist.md   — checklist status integrasi modul & halaman
+
+
+================================================================================
+  Akhir dokumen — Sistem Kantin Digital MIN 2 Bangkalan
+================================================================================

@@ -1,8 +1,9 @@
 /**
  * Cetak struk top up saldo (setelah status Disetujui).
+ * Header memakai logo institusi dari branding storage (jika ada).
  * @param {object} item - baris API: id, uid, namaSiswa, nominal, tanggalTransaksi, channelPembayaran, kodeReferensi, petugasVerifikator, status, createdAt
  */
-function printTopupStruk(item) {
+async function printTopupStruk(item) {
     if (!item || item.status !== "Disetujui") {
         window.alert("Struk hanya dapat dicetak untuk top up yang sudah disetujui.");
         return;
@@ -19,6 +20,15 @@ function printTopupStruk(item) {
     const tglTransaksi = esc(item.tanggalTransaksi || "-");
     const dicetak = new Date().toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" });
 
+    const logoDataUrl =
+        typeof getInstitutionLogoDataUrl === "function" ? await getInstitutionLogoDataUrl() : null;
+    const brandHeader = logoDataUrl
+        ? `<div class="logo-wrap"><img class="logo" src="${logoDataUrl}" alt="Logo"></div>
+  <h1>MIN 2 Bangkalan</h1>
+  <p class="sub">Sistem Kantin Digital</p>`
+        : `<h1>MIN 2 Bangkalan</h1>
+  <p class="sub">Sistem Kantin Digital</p>`;
+
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -34,6 +44,14 @@ function printTopupStruk(item) {
       margin: 0;
       padding: 10mm 6mm;
       max-width: 72mm;
+    }
+    .logo-wrap { text-align: center; margin: 0 0 6px; }
+    .logo {
+      width: 42px;
+      height: 42px;
+      object-fit: contain;
+      object-position: center;
+      display: inline-block;
     }
     h1 {
       font-size: 13px;
@@ -57,12 +75,11 @@ function printTopupStruk(item) {
   </style>
 </head>
 <body>
-  <h1>MIN 2 Bangkalan</h1>
-  <p class="sub">Sistem Kantin Digital</p>
+  ${brandHeader}
   <div class="title">STRUK TOP UP SALDO</div>
   <div class="row"><span class="k">Kode transaksi</span><span class="v">${esc(item.kodeTransaksi || item.id)}</span></div>
   <div class="row"><span class="k">Tgl transaksi</span><span class="v">${tglTransaksi}</span></div>
-  <div class="row"><span class="k">UID kartu</span><span class="v">${esc(item.uid)}</span></div>
+  <div class="row"><span class="k">NIS</span><span class="v">${esc(item.nis || item.uid || "-")}</span></div>
   <div class="row"><span class="k">Nama siswa</span><span class="v">${esc(item.namaSiswa || "-")}</span></div>
   <div class="row"><span class="k">Channel</span><span class="v">${esc(item.channelPembayaran || "-")}</span></div>
   <div class="row"><span class="k">Referensi</span><span class="v">${esc(item.kodeReferensi || "-")}</span></div>
@@ -70,6 +87,22 @@ function printTopupStruk(item) {
   <div class="nominal">NOMINAL : Rp${nominal}</div>
   <div class="row"><span class="k">Status</span><span class="v">${esc(item.status)}</span></div>
   <p class="foot">Dicetak: ${esc(dicetak)}<br>Struk ini bukti setoran saldo kantin.</p>
+  <script>
+    window.onload = function () {
+      var imgs = document.querySelectorAll("img.logo");
+      var pending = 0;
+      imgs.forEach(function (img) {
+        if (!img.complete) {
+          pending++;
+          img.onload = img.onerror = function () {
+            pending--;
+            if (pending <= 0) { window.focus(); window.print(); }
+          };
+        }
+      });
+      if (pending === 0) { window.focus(); window.print(); }
+    };
+  <\/script>
 </body>
 </html>`;
 
@@ -81,8 +114,4 @@ function printTopupStruk(item) {
     w.document.open();
     w.document.write(html);
     w.document.close();
-    setTimeout(() => {
-        w.focus();
-        w.print();
-    }, 200);
 }

@@ -4,8 +4,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kartu Siswa</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/2.1.8/css/dataTables.bootstrap5.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
+    <style>
+        #student-table_wrapper .dt-search input {
+            min-width: 12rem;
+        }
+        #student-table td, #student-table th {
+            vertical-align: middle;
+        }
+        #student-table code {
+            font-size: 0.85em;
+        }
+        .student-table-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            align-items: end;
+            margin-bottom: 1rem;
+        }
+        .student-table-toolbar .form-label {
+            margin-bottom: 0.25rem;
+            font-size: 0.875rem;
+        }
+    </style>
 </head>
 <body class="bg-light">
     <main class="container py-4">
@@ -19,11 +43,19 @@
 
         <div class="card shadow-sm">
             <div class="card-body">
+                <div class="student-table-toolbar">
+                    <div>
+                        <label for="filter-kelas" class="form-label">Filter kelas</label>
+                        <select id="filter-kelas" class="form-select form-select-sm" style="min-width: 10rem;">
+                            <option value="">Semua kelas</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle">
+                    <table id="student-table" class="table table-striped table-hover align-middle w-100">
                         <thead>
                             <tr>
-                                <th>UID</th>
+                                <th>NIS</th>
                                 <th>Nama</th>
                                 <th>Kelas</th>
                                 <th>Status</th>
@@ -31,7 +63,7 @@
                                 <th class="text-end">Aksi</th>
                             </tr>
                         </thead>
-                        <tbody id="student-table"></tbody>
+                        <tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -48,12 +80,14 @@
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="reg-uid" class="form-label">ID Kartu (UID RFID)</label>
-                            <input type="text" id="reg-uid" class="form-control" placeholder="Contoh: 1099283">
+                            <label for="reg-no-induk" class="form-label">NIS (Nomor pada QR kartu)</label>
+                            <input type="text" id="reg-no-induk" class="form-control font-monospace" placeholder="Contoh: 20261234" required>
+                            <div class="form-text">Ini yang di-scan di POS / top up — harus unik.</div>
                         </div>
                         <div class="col-md-6">
-                            <label for="reg-no-induk" class="form-label">Nomor Induk Siswa</label>
-                            <input type="text" id="reg-no-induk" class="form-control" placeholder="Contoh: 20261234">
+                            <label for="reg-uid" class="form-label">Kode internal (legacy)</label>
+                            <input type="text" id="reg-uid" class="form-control" placeholder="Contoh: 1099283">
+                            <div class="form-text">ID sistem internal; boleh sama dengan NIS.</div>
                         </div>
                     </div>
                     <div class="row g-3 mt-1">
@@ -126,9 +160,11 @@
     </div>
 
     <script src="./auth.js"></script>
-    <script src="./app.js"></script>
     <script src="./header.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/2.1.8/js/dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/2.1.8/js/dataTables.bootstrap5.min.js"></script>
     <script>
         requireModuleAccess("siswa");
         renderAppHeader("app-header", {
@@ -139,6 +175,7 @@
         let editingUid = "";
         let studentsCache = [];
         let studentModal = null;
+        let studentDataTable = null;
 
         function getStudentModal() {
             if (!studentModal) {
@@ -325,41 +362,148 @@
             getStudentModal().show();
         }
 
-        function renderStudentTable() {
-            const students = studentsCache;
-            const tableBody = document.getElementById("student-table");
-
-            if (!students.length) {
-                tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-secondary">Belum ada data siswa.</td></tr>`;
-                return;
+        function destroyStudentDataTable() {
+            if (studentDataTable) {
+                studentDataTable.destroy();
+                studentDataTable = null;
             }
-
-            tableBody.innerHTML = students
-                .sort((a, b) => String(a.nama || "").localeCompare(String(b.nama || ""), "id"))
-                .map((student) => {
-                    return `<tr>
-                        <td>${student.uid}</td>
-                        <td>${student.nama || "-"}</td>
-                        <td>${student.kelas || "-"}</td>
-                        <td>${student.statusKartu || "-"}</td>
-                        <td class="text-end">${formatRupiah(student.saldo)}</td>
-                        <td class="text-end">
-                            <button class="btn btn-sm btn-outline-primary me-1" data-action="edit" data-uid="${student.uid}">Edit</button>
-                            <button class="btn btn-sm btn-outline-danger" data-action="delete" data-uid="${student.uid}">Hapus</button>
-                        </td>
-                    </tr>`;
-                })
-                .join("");
         }
 
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function studentTableLanguage() {
+            return {
+                emptyTable: "Belum ada data siswa.",
+                zeroRecords: "Tidak ada data yang cocok.",
+                search: "Cari:",
+                lengthMenu: "Tampil _MENU_ baris",
+                info: "Menampilkan _START_–_END_ dari _TOTAL_ siswa",
+                infoEmpty: "Menampilkan 0 siswa",
+                infoFiltered: "(difilter dari _MAX_ siswa)",
+                paginate: { first: "Awal", last: "Akhir", next: "›", previous: "‹" }
+            };
+        }
+
+        function uniqueKelasOptions(students) {
+            const set = new Set();
+            for (const s of students) {
+                const k = String(s.kelas || "").trim();
+                if (k) {
+                    set.add(k);
+                }
+            }
+            return [...set].sort((a, b) => a.localeCompare(b, "id", { numeric: true, sensitivity: "base" }));
+        }
+
+        function fillKelasFilter(preserveValue) {
+            const sel = document.getElementById("filter-kelas");
+            const current = preserveValue !== undefined ? preserveValue : sel.value;
+            const kelasList = uniqueKelasOptions(studentsCache);
+            sel.innerHTML =
+                `<option value="">Semua kelas</option>` +
+                kelasList.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join("");
+            if (current && kelasList.includes(current)) {
+                sel.value = current;
+            } else {
+                sel.value = "";
+            }
+        }
+
+        function applyKelasFilter() {
+            if (!studentDataTable) {
+                return;
+            }
+            const kelas = document.getElementById("filter-kelas").value;
+            // Kolom index 2 = Kelas; exact match agar "7A" tidak ikut "17A"
+            studentDataTable.column(2).search(kelas ? `^${kelas.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$` : "", true, false).draw();
+        }
+
+        function renderStudentTable() {
+            const students = studentsCache;
+            const preservedKelas = document.getElementById("filter-kelas").value;
+            destroyStudentDataTable();
+            fillKelasFilter(preservedKelas);
+
+            const table = document.getElementById("student-table");
+            const tableBody = table.querySelector("tbody");
+            tableBody.innerHTML = "";
+
+            const rows = [...students]
+                .sort((a, b) => String(a.nama || "").localeCompare(String(b.nama || ""), "id"))
+                .map((student) => {
+                    const nis = escapeHtml(student.noInduk || student.uid || "-");
+                    const uid = escapeHtml(student.uid || "");
+                    const status = student.statusKartu || "-";
+                    const statusBadge =
+                        status === "Aktif"
+                            ? `<span class="badge text-bg-success">${escapeHtml(status)}</span>`
+                            : status === "Diblokir"
+                              ? `<span class="badge text-bg-danger">${escapeHtml(status)}</span>`
+                              : `<span class="badge text-bg-secondary">${escapeHtml(status)}</span>`;
+
+                    return {
+                        nisHtml: `<code>${nis}</code>`,
+                        nama: escapeHtml(student.nama || "-"),
+                        kelas: escapeHtml(student.kelas || "-"),
+                        statusHtml: statusBadge,
+                        saldo: Number(student.saldo) || 0,
+                        aksi: `<div class="d-flex flex-wrap gap-1 justify-content-end">
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-action="edit" data-uid="${uid}">Edit</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete" data-uid="${uid}">Hapus</button>
+                        </div>`
+                    };
+                });
+
+            studentDataTable = new DataTable(table, {
+                data: rows,
+                columns: [
+                    {
+                        data: "nisHtml",
+                        render: (data, type) => (type === "filter" || type === "sort" ? String(data).replace(/<[^>]+>/g, "") : data)
+                    },
+                    { data: "nama" },
+                    { data: "kelas" },
+                    {
+                        data: "statusHtml",
+                        render: (data, type) => (type === "filter" || type === "sort" ? String(data).replace(/<[^>]+>/g, "") : data)
+                    },
+                    {
+                        data: "saldo",
+                        className: "text-end",
+                        render: (data, type) => (type === "display" ? formatRupiah(data) : data)
+                    },
+                    { data: "aksi", className: "text-end", orderable: false, searchable: false }
+                ],
+                language: studentTableLanguage(),
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                order: [[1, "asc"]],
+                autoWidth: false
+            });
+
+            applyKelasFilter();
+        }
+
+        document.getElementById("filter-kelas").addEventListener("change", () => {
+            applyKelasFilter();
+        });
+
         async function reloadStudentTable() {
-            const tableBody = document.getElementById("student-table");
+            destroyStudentDataTable();
+            const tableBody = document.querySelector("#student-table tbody");
             tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-secondary">Memuat data siswa…</td></tr>`;
             try {
                 await fetchStudents();
                 renderStudentTable();
             } catch (error) {
-                tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${error.message || "Gagal memuat data siswa."}<br><small class="text-secondary">Logout, login ulang sebagai admin, lalu buka halaman ini lagi.</small></td></tr>`;
+                destroyStudentDataTable();
+                tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${escapeHtml(error.message || "Gagal memuat data siswa.")}<br><small class="text-secondary">Logout, login ulang sebagai admin, lalu buka halaman ini lagi.</small></td></tr>`;
             }
         }
 
@@ -457,7 +601,11 @@
             const detail = getFormDetail();
 
             if (!uid || !nama) {
-                alert("Isi data lengkap!");
+                alert("Isi UID internal dan nama lengkap!");
+                return;
+            }
+            if (!detail.noInduk) {
+                alert("NIS (nomor pada QR kartu) wajib diisi.");
                 return;
             }
 

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kasir (POS)</title>
+    @include('partials.favicon')
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
     <link href="./header.css" rel="stylesheet">
@@ -98,9 +99,10 @@
                         </div>
 
                         <div class="mb-3">
-                            <label for="pay-uid" class="form-label">Tap kartu untuk bayar</label>
-                            <input type="text" id="pay-uid" class="form-control border-warning-subtle bg-warning-subtle"
-                                placeholder="Tap kartu di sini..." autocomplete="off">
+                            <label for="pay-nis" class="form-label">Scan QR kartu siswa (NIS)</label>
+                            <input type="text" id="pay-nis" class="form-control border-warning-subtle bg-warning-subtle font-monospace"
+                                placeholder="Scan QR atau ketik NIS..." autocomplete="off">
+                            <div class="form-text">Scanner QR mengisi NIS lalu Enter — data siswa muncul otomatis.</div>
                             <div id="student-card-wrap" class="d-none mt-3">
                                 <div class="card student-info-card shadow-sm">
                                     <div class="card-body py-3">
@@ -146,7 +148,7 @@
                             <tr>
                                 <th>Kode transaksi</th>
                                 <th>Waktu</th>
-                                <th>UID</th>
+                                <th>NIS</th>
                                 <th>Nama siswa</th>
                                 <th class="text-end">Item</th>
                                 <th class="text-end">Total</th>
@@ -212,9 +214,10 @@
         }
 
         function buildPaymentConfirmHtml(uid, items) {
+            const nisShow = (linkedStudent && linkedStudent.noInduk) ? linkedStudent.noInduk : uid;
             const siswaBaris = linkedStudent
-                ? `<p class="small mb-2 text-start"><strong>${linkedStudent.nama || "-"}</strong> · ${linkedStudent.kelas || "-"} · UID <code>${uid}</code></p>`
-                : `<p class="small mb-2 text-start">UID kartu: <code>${uid}</code></p>`;
+                ? `<p class="small mb-2 text-start"><strong>${linkedStudent.nama || "-"}</strong> · ${linkedStudent.kelas || "-"} · NIS <code>${nisShow}</code></p>`
+                : `<p class="small mb-2 text-start">NIS: <code>${uid}</code></p>`;
             const rows = items
                 .map(
                     (item, i) => `<tr>
@@ -427,11 +430,11 @@
         }
 
         async function loadLinkedStudent(uid) {
-            const response = await fetch(`/api/students/by-uid/${encodeURIComponent(uid)}`, fetchOpts);
+            const response = await fetch(`/api/students/by-nis/${encodeURIComponent(uid)}`, fetchOpts);
             const result = await response.json();
             if (!response.ok || !result.ok) {
                 linkedStudent = null;
-                throw new Error(result.message || "UID tidak ditemukan di data siswa.");
+                throw new Error(result.message || "NIS tidak ditemukan di data siswa.");
             }
             linkedStudent = result.data;
             return linkedStudent;
@@ -488,7 +491,7 @@
         let uidLookupTimer = null;
 
         async function refreshStudentCard() {
-            const uid = document.getElementById("pay-uid").value.trim();
+            const uid = document.getElementById("pay-nis").value.trim();
             const loadingEl = document.getElementById("student-card-loading");
             const errEl = document.getElementById("student-card-error");
 
@@ -507,7 +510,7 @@
             } catch (e) {
                 linkedStudent = null;
                 document.getElementById("student-card-wrap").classList.add("d-none");
-                errEl.textContent = e.message || "UID tidak ditemukan.";
+                errEl.textContent = e.message || "NIS tidak ditemukan.";
                 errEl.classList.remove("d-none");
                 updateLimitHint();
             } finally {
@@ -516,7 +519,7 @@
         }
 
         function scheduleStudentCardLookup() {
-            const uid = document.getElementById("pay-uid").value.trim();
+            const uid = document.getElementById("pay-nis").value.trim();
             if (uidLookupTimer) {
                 clearTimeout(uidLookupTimer);
             }
@@ -535,7 +538,7 @@
             try {
                 await loadLinkedStudent(uid);
             } catch (e) {
-                await swalAlert("Kartu tidak valid", e.message || "UID tidak ditemukan.", "error");
+                await swalAlert("Kartu tidak valid", e.message || "NIS tidak ditemukan.", "error");
                 return false;
             }
 
@@ -594,7 +597,7 @@
                     (row) => `<tr>
                     <td><code class="small">${row.kodeTransaksi || "-"}</code></td>
                     <td>${new Date(row.tanggal).toLocaleString("id-ID")}</td>
-                    <td><code>${row.uid || "-"}</code></td>
+                    <td><code>${row.nis || row.uid || "-"}</code></td>
                     <td>${row.namaSiswa || "-"}</td>
                     <td class="text-end">${row.itemCount ?? 0}</td>
                     <td class="text-end">${formatRupiah(row.nominal)}</td>
@@ -648,8 +651,15 @@
             removeCartItem(index);
         });
 
-        document.getElementById("pay-uid").addEventListener("blur", refreshStudentCard);
-        document.getElementById("pay-uid").addEventListener("input", scheduleStudentCardLookup);
+        document.getElementById("pay-nis").addEventListener("blur", refreshStudentCard);
+        document.getElementById("pay-nis").addEventListener("input", scheduleStudentCardLookup);
+        document.getElementById("pay-nis").addEventListener("keydown", (event) => {
+            if (event.key !== "Enter") {
+                return;
+            }
+            event.preventDefault();
+            refreshStudentCard();
+        });
 
         document.getElementById("product-list").addEventListener("click", (event) => {
             const button = event.target.closest("button[data-product-id]");
@@ -673,9 +683,9 @@
         });
 
         document.getElementById("btn-bayar").addEventListener("click", async () => {
-            const uid = document.getElementById("pay-uid").value.trim();
+            const uid = document.getElementById("pay-nis").value.trim();
             if (!uid) {
-                await swalAlert("UID kartu", "Masukkan UID kartu terlebih dahulu.", "warning");
+                await swalAlert("NIS kartu", "Scan / masukkan NIS kartu terlebih dahulu.", "warning");
                 return;
             }
 
@@ -701,7 +711,7 @@
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    uid,
+                    nis: uid,
                     items: cartSnapshot.map((item) => ({
                         productId: String(item.productId),
                         qty: 1
@@ -751,7 +761,7 @@
             } catch (e) {
                 console.warn(e);
             }
-            document.getElementById("pay-uid").value = "";
+            document.getElementById("pay-nis").value = "";
             clearStudentCard();
             await loadPosHistory();
         });

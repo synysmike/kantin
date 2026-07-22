@@ -83,6 +83,7 @@ const MODULE_ACCESS = {
     pos: ["admin", "kasir"],
     log: ["admin"],
     systemReset: ["admin"],
+    loginBackgrounds: ["admin"],
     biodata: ["admin", "wali"],
     riwayatBelanja: ["wali"],
     dashboard: ["admin", "kasir", "wali"]
